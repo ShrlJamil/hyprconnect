@@ -792,46 +792,6 @@ class DeviceConnection {
     }
   }
 
-  /// Stream bytes to a payload port the peer named in a request
-  /// packet (the photo plugin: the desktop names a port, this
-  /// phone connects there as the TLS client and streams the
-  /// image; the size is whatever the stream yields, ended by
-  /// closing). Peer certificate CN is checked like every other
-  /// payload connection.
-  Future<void> sendStreamToPayloadPort({
-    required int port,
-    required Stream<List<int>> bytes,
-  }) async {
-    final peerId = remoteDeviceId;
-    final address = remoteAddress;
-    if (peerId == null || address == null) {
-      throw StateError('not connected');
-    }
-    final raw = await _connectToPeer(address, port);
-    final secure = await SecureSocket.secure(
-      raw,
-      host: peerId,
-      context: _clientContext(),
-      onBadCertificate: (_) => true,
-    ).timeout(const Duration(seconds: 10));
-    try {
-      final presented = secure.peerCertificate;
-      if (presented == null) {
-        throw const SocketException('payload peer presented no certificate');
-      }
-      final info = LocalIdentity.certInfo(presented.der);
-      if (info.commonName != peerId) {
-        throw SocketException(
-          'payload peer CN ${info.commonName} is not $peerId',
-        );
-      }
-      await secure.addStream(bytes);
-      await secure.flush();
-    } finally {
-      await secure.close();
-    }
-  }
-
   Future<void> sendPing([String? message]) async {
     await sendPacket(Packet.ping(message));
   }

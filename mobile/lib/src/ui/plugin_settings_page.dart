@@ -33,19 +33,9 @@ class PluginSettingsPage extends StatelessWidget {
           final settings = appState.pluginSettings;
           return ListView(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Text(
-                  context.l10n.pluginSettingsHeader(
-                    entry.name.isEmpty ? entry.deviceId : entry.name,
-                  ),
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ),
               for (final plugin in pluginCatalog) ...[
                 SwitchListTile(
                   title: Text(pluginTitle(context.l10n, plugin.id)),
-                  subtitle: Text(pluginDescription(context.l10n, plugin.id)),
                   value: settings.isEnabled(entry.deviceId, plugin.id),
                   onChanged: (enabled) {
                     appState.setPluginEnabled(
@@ -59,17 +49,13 @@ class PluginSettingsPage extends StatelessWidget {
                   _sftpAccessTile(context),
                   const _SftpRootsTile(),
                 ],
-                if (plugin.id == 'lockdevice') const _LockAdminTile(),
                 if (plugin.id == 'connectivityreport')
                   const _ConnectivityPermTile(),
-                if (plugin.id == 'shareinputdevices')
-                  const _AccessibilityTile(),
                 if (plugin.id == 'notification') ...[
                   const _NotificationAccessTile(),
                   ListTile(
                     leading: const Icon(Icons.filter_alt_outlined),
                     title: Text(context.l10n.notifFilterTitle),
-                    subtitle: Text(context.l10n.notifFilterTileBody),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () {
                       Navigator.of(context).push(
@@ -102,8 +88,9 @@ class PluginSettingsPage extends StatelessWidget {
         return ListTile(
           leading: const Icon(Icons.folder_shared_outlined),
           title: Text(l.sftpAccessTitle),
-          subtitle: Text(granted ? l.sftpAccessGranted : l.sftpAccessMissing),
-          trailing: granted ? null : const Icon(Icons.chevron_right),
+          trailing: granted
+              ? const Icon(Icons.check_circle, color: Colors.green)
+              : const Icon(Icons.chevron_right),
           enabled: !granted,
           onTap: granted
               ? null
@@ -161,9 +148,6 @@ class _NotificationAccessTileState extends State<_NotificationAccessTile>
     return ListTile(
       leading: const Icon(Icons.notifications_outlined),
       title: Text(l.notificationAccess),
-      subtitle: Text(
-        granted ? l.notificationAccessGranted : l.notificationAccessMissing,
-      ),
       trailing: granted
           ? const Icon(Icons.check_circle, color: Colors.green)
           : const Icon(Icons.chevron_right),
@@ -217,21 +201,18 @@ class _SftpRootsTileState extends State<_SftpRootsTile> {
             ListTile(
               leading: const Icon(Icons.folder_outlined),
               title: Text(l.sftpRootsTitle),
-              subtitle: Text(l.sftpRootsHint),
             ),
             for (final volume in volumes)
               ListTile(
                 dense: true,
                 contentPadding: const EdgeInsets.only(left: 72, right: 16),
                 title: Text(volume['name'] as String? ?? ''),
-                subtitle: Text(volume['path'] as String? ?? ''),
               ),
             for (final root in custom)
               ListTile(
                 dense: true,
                 contentPadding: const EdgeInsets.only(left: 72, right: 16),
                 title: Text(root['name'] as String? ?? ''),
-                subtitle: Text(root['path'] as String? ?? ''),
                 trailing: TextButton(
                   onPressed: () async {
                     await NativeBridge.removeSftpRoot(
@@ -257,64 +238,6 @@ class _SftpRootsTileState extends State<_SftpRootsTile> {
               ),
             ),
           ],
-        );
-      },
-    );
-  }
-}
-
-/// Device-admin setup for the lock plugin: without it the
-/// desktop cannot lock this phone, and the system page is
-/// where the user grants it.
-class _LockAdminTile extends StatefulWidget {
-  const _LockAdminTile();
-
-  @override
-  State<_LockAdminTile> createState() => _LockAdminTileState();
-}
-
-class _LockAdminTileState extends State<_LockAdminTile>
-    with WidgetsBindingObserver {
-  late Future<Map<String, dynamic>> _status = NativeBridge.lockStatus();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      setState(() {
-        _status = NativeBridge.lockStatus();
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    return FutureBuilder<Map<String, dynamic>>(
-      future: _status,
-      builder: (context, snapshot) {
-        final active = snapshot.data?['adminActive'] == true;
-        return ListTile(
-          leading: const Icon(Icons.admin_panel_settings_outlined),
-          title: Text(l.lockAdminTitle),
-          subtitle: Text(active ? l.lockAdminGranted : l.lockAdminMissing),
-          trailing: active
-              ? const Icon(Icons.check_circle_outline)
-              : TextButton(
-                  onPressed: () => NativeBridge.openLockAdminSettings(),
-                  child: Text(l.lockAdminButton),
-                ),
         );
       },
     );
@@ -364,9 +287,6 @@ class _ConnectivityPermTileState extends State<_ConnectivityPermTile>
         return ListTile(
           leading: const Icon(Icons.signal_cellular_alt),
           title: Text(l.connectivityPermTitle),
-          subtitle: Text(
-            granted ? l.connectivityPermGranted : l.connectivityPermMissing,
-          ),
           trailing: granted
               ? const Icon(Icons.check_circle_outline)
               : TextButton(
@@ -385,68 +305,6 @@ class _ConnectivityPermTileState extends State<_ConnectivityPermTile>
                 ),
         );
       },
-    );
-  }
-}
-
-
-/// The accessibility grant the shared-input receiver needs,
-/// modelled on the lock-admin and connectivity tiles above:
-/// shows the state and opens the system page that grants it.
-class _AccessibilityTile extends StatefulWidget {
-  const _AccessibilityTile();
-
-  @override
-  State<_AccessibilityTile> createState() => _AccessibilityTileState();
-}
-
-class _AccessibilityTileState extends State<_AccessibilityTile>
-    with WidgetsBindingObserver {
-  bool? _enabled;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _check();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _check();
-  }
-
-  Future<void> _check() async {
-    final status = await NativeBridge.accessibilityStatus();
-    if (mounted) setState(() => _enabled = status['enabled'] == true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    final enabled = _enabled ?? false;
-    return ListTile(
-      leading: const Icon(Icons.accessibility_new),
-      title: Text(l.accessibilityTitle),
-      subtitle: Text(
-        enabled ? l.accessibilityGranted : l.accessibilityMissing,
-      ),
-      trailing: enabled
-          ? const Icon(Icons.check_circle, color: Colors.green)
-          : TextButton(
-              onPressed: () async {
-                await NativeBridge.openAccessibilitySettings();
-                await Future<void>.delayed(const Duration(seconds: 1));
-                await _check();
-              },
-              child: Text(l.accessibilityButton),
-            ),
     );
   }
 }

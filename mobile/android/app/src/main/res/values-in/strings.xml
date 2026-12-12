@@ -3,6 +3,8 @@
     <string name="notif_channel_connection">Layanan koneksi</string>
     <string name="service_notif_title">HyprConnect berjalan</string>
     <string name="service_notif_text">Menjaga koneksi ke perangkatmu tetap hidup</string>
+    <string name="service_notif_connected_to">Terhubung ke %1$s</string>
+    <string name="service_notif_not_connected">Tidak terhubung</string>
     <string name="notif_channel_pairing">Permintaan pairing</string>
     <string name="pairing_notif_title">Permintaan pairing</string>
     <string name="pairing_notif_text">%1$s ingin pairing dengan perangkat ini</string>
@@ -18,8 +20,4 @@
     <string name="volume_stream_notification">Notifikasi</string>
     <string name="volume_stream_alarm">Alarm</string>
     <string name="volume_stream_call">Panggilan</string>
-    <string name="lock_admin_label">Kunci HyprConnect</string>
-    <string name="lock_admin_explanation">Memungkinkan desktop yang terhubung mengunci HP ini dari HyprConnect. Hanya mengunci, tidak ada yang lain.</string>
-    <string name="input_receiver_label">Penerima masukan HyprConnect</string>
-    <string name="input_receiver_description">Memungkinkan desktop yang terhubung mengendalikan HP ini dengan keyboard dan mouse-nya lewat HyprConnect. Masukan hanya diterapkan saat desktop yang terhubung mengirimnya.</string>
 </resources>

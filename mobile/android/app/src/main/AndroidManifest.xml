@@ -44,9 +44,6 @@
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
     <uses-feature
-        android:name="android.hardware.camera"
-        android:required="false" />
-    <uses-feature
         android:name="android.hardware.bluetooth"
         android:required="false" />
     <application
@@ -150,45 +147,6 @@
         <receiver
             android:name=".DesktopNotificationReceiver"
             android:exported="false" />
-        <!-- Device admin for the lock plugin: only force-lock,
-             granted by the user on the system page. -->
-        <receiver
-            android:name=".LockAdminReceiver"
-            android:exported="true"
-            android:label="@string/lock_admin_label"
-            android:description="@string/lock_admin_explanation"
-            android:permission="android.permission.BIND_DEVICE_ADMIN">
-            <meta-data
-                android:name="android.app.device_admin"
-                android:resource="@xml/device_admin" />
-            <intent-filter>
-                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
-            </intent-filter>
-        </receiver>
-        <!-- Photo plugin: hosts the system camera intent and
-             hands the captured file back to Dart. No CAMERA
-             permission; the camera app does the capturing. -->
-        <activity
-            android:name=".PhotoCaptureActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <!-- Shared-input receiver: applies a paired desktop's
-             keyboard and mouse as gestures and text. Bound by
-             the system only after the user enables it under
-             Accessibility settings. -->
-        <service
-            android:name=".InputReceiverService"
-            android:label="@string/input_receiver_label"
-            android:exported="true"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service" />
-        </service>
         <!-- Shares the downloaded update APK with the system
              package installer. -->
         <provider
@@ -220,10 +178,6 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <!-- Lets the photo plugin find a camera app. -->
-        <intent>
-            <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
     </queries>
 </manifest>

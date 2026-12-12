@@ -43,11 +43,7 @@ const List<PluginInfo> pluginCatalog = [
   PluginInfo(id: 'findmyphone'),
   PluginInfo(id: 'runcommand', tilePhase: 'M3'),
   PluginInfo(id: 'receivenotifications'),
-  PluginInfo(id: 'findthisdevice'),
-  PluginInfo(id: 'lockdevice'),
   PluginInfo(id: 'connectivityreport'),
-  PluginInfo(id: 'photo'),
-  PluginInfo(id: 'shareinputdevices'),
 ];
 
 PluginInfo? pluginById(String id) {
@@ -66,10 +62,6 @@ const List<({String pluginId})> deviceTiles = [
   (pluginId: 'mpris'),
   (pluginId: 'remoteinput'),
   (pluginId: 'runcommand'),
-  (pluginId: 'findthisdevice'),
-  (pluginId: 'lockdevice'),
-  (pluginId: 'photo'),
-  (pluginId: 'shareinputdevices'),
 ];
 
 class PluginSettings {

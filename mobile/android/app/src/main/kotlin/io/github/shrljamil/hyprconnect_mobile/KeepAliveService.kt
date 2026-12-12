@@ -83,30 +83,7 @@ class KeepAliveService : Service() {
     }
 
     private fun startForegroundWithNotification() {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notif_channel_connection),
-                NotificationManager.IMPORTANCE_LOW,
-            ),
-        )
-        val launch = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val contentIntent = PendingIntent.getActivity(
-            this,
-            0,
-            launch,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.service_notif_title))
-            .setContentText(getString(R.string.service_notif_text))
-            .setContentIntent(contentIntent)
-            .setOngoing(true)
-            .build()
+        val notification = buildNotification(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
@@ -138,6 +115,15 @@ class KeepAliveService : Service() {
         super.onDestroy()
     }
 
+    override fun onConfigurationChanged(
+        newConfig: android.content.res.Configuration,
+    ) {
+        super.onConfigurationChanged(newConfig)
+        // Locale changed: re-post so the wording follows the new
+        // system language instead of the one at service start.
+        updateConnectedDevices(this, connectedNames)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
@@ -160,6 +146,111 @@ class KeepAliveService : Service() {
         fun status(context: Context): String =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(KEY_STATUS, "never started") ?: "never started"
+
+        /// Names of the paired devices currently connected, as
+        /// last reported by the Dart side. Drives the persistent
+        /// notification's text; empty means not connected.
+        @Volatile
+        private var connectedNames: List<String> = emptyList()
+
+        /// Record the live connection state and refresh the
+        /// persistent notification in place. Called by the Dart
+        /// side on every connect, pair and disconnect. All wording
+        /// comes from string resources, so the system locale picks
+        /// the language; only the device names cross the bridge.
+        fun updateConnectedDevices(context: Context, names: List<String>) {
+            connectedNames = names
+            if (!isRunning(context)) return
+            try {
+                val manager =
+                    context.getSystemService(NotificationManager::class.java)
+                manager.notify(NOTIFICATION_ID, buildNotification(context))
+            } catch (e: Exception) {
+                // Notification permission absent or revoked: the
+                // service itself must keep running regardless.
+            }
+        }
+
+        /// The persistent foreground notification: ongoing (not
+        /// clearable), low priority, tap opens the app, text names
+        /// the connected device(s) or the disconnected state.
+        fun buildNotification(rawContext: Context): android.app.Notification {
+            // A Service context does not follow the per-app locale
+            // on its own; wrap it so string resources resolve in
+            // the language the OS/app locale selects.
+            val context = if (Build.VERSION.SDK_INT >=
+                Build.VERSION_CODES.TIRAMISU
+            ) {
+                val locales = rawContext
+                    .getSystemService(android.app.LocaleManager::class.java)
+                    ?.applicationLocales
+                val locale = if (locales != null && !locales.isEmpty) {
+                    locales[0]
+                } else {
+                    null
+                }
+                if (locale != null) {
+                    val config = android.content.res.Configuration()
+                    // Android resource matching still keys Indonesian
+                    // under its legacy language code.
+                    val resourceLocale = if (locale.language == "id") {
+                        java.util.Locale("in", locale.country)
+                    } else {
+                        locale
+                    }
+                    config.setLocales(
+                        android.os.LocaleList(resourceLocale, locale),
+                    )
+                    rawContext.createConfigurationContext(config)
+                } else {
+                    rawContext
+                }
+            } else {
+                rawContext
+            }
+            val manager =
+                context.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.notif_channel_connection),
+                    NotificationManager.IMPORTANCE_LOW,
+                ),
+            )
+            val launch = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val contentIntent = PendingIntent.getActivity(
+                context,
+                0,
+                launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE,
+            )
+            val names = connectedNames
+            val text = if (names.isEmpty()) {
+                context.getString(R.string.service_notif_not_connected)
+            } else {
+                context.getString(
+                    R.string.service_notif_connected_to,
+                    names.joinToString(", "),
+                )
+            }
+            return NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(
+                    context.getString(R.string.service_notif_title),
+                )
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(contentIntent)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .build()
+        }
 
         fun isRunning(context: Context): Boolean {
             val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

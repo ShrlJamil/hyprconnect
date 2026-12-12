@@ -79,7 +79,6 @@ class AppState extends ChangeNotifier {
   Timer? _networkGateTimer;
   bool _networkAllowed = true;
   String? _currentSsid;
-  final Map<String, Map<String, dynamic>> _shareInputState = {};
   PendingShare? _pendingShare;
   RemoteInputPrefsStore? _remoteInputPrefs;
   AppPrefs? _prefs;
@@ -128,10 +127,8 @@ class AppState extends ChangeNotifier {
   final Map<String, bool> _canAddCommands = {};
   final Map<String, List<RunCommandOutput>> _commandEvents = {};
   final Map<String, int?> _runningCommandIds = {};
-  // Batch 2: last reported desktop lock state per device,
-  // plus throttle/dedupe state for the connectivity report
-  // and phone-sink publishing.
-  final Map<String, bool> _desktopLocked = {};
+  // Batch 2: throttle/dedupe state for the connectivity
+  // report and phone-sink publishing.
   String? _lastConnectivitySent;
   DateTime? _lastConnectivityAt;
   Timer? _connectivityTimer;
@@ -165,10 +162,6 @@ class AppState extends ChangeNotifier {
 
   /// Last SSID the gate saw, or null when unknown.
   String? get currentSsid => _currentSsid;
-
-  /// Last shared-input state a desktop reported, if any.
-  Map<String, dynamic>? shareInputStateFor(String deviceId) =>
-      _shareInputState[deviceId];
 
   /// Share-sheet content waiting for a target device, if any.
   PendingShare? get pendingShare => _pendingShare;
@@ -254,10 +247,6 @@ class AppState extends ChangeNotifier {
 
   /// M3: id of the command currently running on a device, if any.
   int? runningCommandIdFor(String deviceId) => _runningCommandIds[deviceId];
-
-  /// Whether a desktop last reported itself locked
-  /// (kdeconnect.lock), or null when it never reported.
-  bool? desktopLockedFor(String deviceId) => _desktopLocked[deviceId];
 
   /// M5: monitor names the desktop reported (empty when it never
   /// answered the request — a stock desktop never does).
@@ -398,6 +387,7 @@ class AppState extends ChangeNotifier {
       await discovery.start();
       unawaited(() async {
         final report = await NativeBridge.startKeepAlive();
+        _syncConnectionNotification();
         if (report != null) _logLine('Keep-alive service: $report');
       }());
       _identity = identity;
@@ -539,21 +529,6 @@ class AppState extends ChangeNotifier {
           await _handlePhoneVolumeRequest(conn, packet);
         case 'kdeconnect.notification':
           await _handleDesktopNotification(conn, packet);
-        case 'kdeconnect.lock':
-          _handleDesktopLockState(conn, packet);
-        case 'kdeconnect.lock.request':
-          await _handleLockRequest(conn, packet);
-        case 'kdeconnect.photo':
-          await _handlePhotoRequest(conn, packet);
-        case 'kdeconnect.mousepad.request':
-          await _handleRemoteInput(conn, packet);
-        case 'kdeconnect.shareinputdevices.request':
-          await _handleShareInputRequest(conn, packet);
-        case 'kdeconnect.shareinputdevices':
-        case 'kdeconnect.mousepad.keyboardstate':
-          final id = conn.remoteDeviceId;
-          if (id != null) _shareInputState[id] = packet.body;
-          _logLine('${packet.type} from ${conn.remoteName}: ${packet.body}');
       }
     } catch (e) {
       _logLine('Failed to handle ${packet.type}: $e');
@@ -946,6 +921,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Push the live connection state into the persistent
+  /// foreground notification: paired, connected device names,
+  /// or the disconnected wording when the list is empty.
+  void _syncConnectionNotification() {
+    final names = <String>{
+      for (final conn in _connections.values)
+        if (conn.isPaired &&
+            conn.isConnected &&
+            (conn.remoteName?.isNotEmpty ?? false))
+          conn.remoteName!,
+    }.toList()
+      ..sort();
+    unawaited(NativeBridge.updateConnectionNotification(names));
+  }
+
   void _registerConnection(DeviceConnection conn) {
     final id = conn.remoteDeviceId;
     if (id == null) return;
@@ -963,6 +953,7 @@ class AppState extends ChangeNotifier {
       } else {
         unawaited(NativeBridge.cancelPairingNotification(id));
       }
+      _syncConnectionNotification();
       if (state == PairState.paired) {
         // A freshly paired (or reconnected) desktop gets the
         // phone's current media players at once; notifications
@@ -982,6 +973,7 @@ class AppState extends ChangeNotifier {
         if (_connections[id] == conn) {
           _connections.remove(id);
           _lastBatterySent.remove(id);
+          _syncConnectionNotification();
           _syncRemoteMediaSession();
           // The browse server only exists for a live peer.
           unawaited(NativeBridge.stopSftpServer());
@@ -1083,8 +1075,7 @@ class AppState extends ChangeNotifier {
 
   /// Everything batch 2 publishes when a desktop pairs or
   /// reconnects: this phone's volume sinks, its connectivity
-  /// report and lock state, a request for the desktop's lock
-  /// state, and a request for its notifications (the stock
+  /// report, and a request for its notifications (the stock
   /// receive-notifications plugin asks on start).
   Future<void> _sendBatch2Snapshot(DeviceConnection conn) async {
     final id = conn.remoteDeviceId;
@@ -1094,12 +1085,6 @@ class AppState extends ChangeNotifier {
     }
     if (pluginSettings.isEnabled(id, 'connectivityreport')) {
       await _sendConnectivityReport(conn, force: true);
-    }
-    if (pluginSettings.isEnabled(id, 'lockdevice')) {
-      await _sendLockState(conn);
-      await conn.sendPacket(
-        Packet.now('kdeconnect.lock.request', {'requestLocked': true}),
-      );
     }
     if (pluginSettings.isEnabled(id, 'receivenotifications')) {
       await conn.sendPacket(
@@ -1213,75 +1198,6 @@ class AppState extends ChangeNotifier {
           Packet.now('kdeconnect.notification', {'id': id, 'isCancel': true}),
         ),
       );
-    }
-  }
-
-  void _handleDesktopLockState(DeviceConnection conn, Packet packet) {
-    final id = conn.remoteDeviceId;
-    final locked = packet.body['isLocked'] as bool?;
-    if (id == null || locked == null) return;
-    _desktopLocked[id] = locked;
-    _logLine('${conn.remoteName} reports locked=$locked');
-  }
-
-  Future<void> _sendLockState(DeviceConnection conn) async {
-    final status = await NativeBridge.lockStatus();
-    await conn.sendPacket(
-      Packet.now('kdeconnect.lock', {'isLocked': status['locked'] == true}),
-    );
-  }
-
-  /// The desktop asked to lock this phone or for its state
-  /// (kdeconnect.lock.request {setLocked|requestLocked}).
-  Future<void> _handleLockRequest(DeviceConnection conn, Packet packet) async {
-    final id = conn.remoteDeviceId;
-    if (id == null || !conn.isPaired) return;
-    if (!pluginSettings.isEnabled(id, 'lockdevice')) return;
-    if (packet.body['setLocked'] == true) {
-      final done = await NativeBridge.lockPhone();
-      _logLine(
-        done
-            ? 'Locked by ${conn.remoteName}'
-            : 'Lock from ${conn.remoteName} refused: device admin not granted',
-      );
-    }
-    // Unlocking this phone remotely is not possible through
-    // device admin; the state reply says so honestly. After a
-    // lock, give the keyguard a moment to engage so the reply
-    // does not report the pre-lock state.
-    if (packet.body['setLocked'] == true) {
-      await Future<void>.delayed(const Duration(milliseconds: 700));
-    }
-    await _sendLockState(conn);
-  }
-
-  /// Ring the desktop (findthisdevice tile).
-  Future<bool> ringDesktop(String deviceId) async {
-    final conn = _connections[deviceId];
-    if (conn == null || !conn.isPaired) return false;
-    try {
-      await conn.sendPacket(
-        Packet.now('kdeconnect.findthisdevice.request', {}),
-      );
-      _logLine('Ringing ${conn.remoteName} (find this device)');
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Lock the desktop (lockdevice tile).
-  Future<bool> lockDesktop(String deviceId) async {
-    final conn = _connections[deviceId];
-    if (conn == null || !conn.isPaired) return false;
-    try {
-      await conn.sendPacket(
-        Packet.now('kdeconnect.lock.request', {'setLocked': true}),
-      );
-      _logLine('Lock requested on ${conn.remoteName}');
-      return true;
-    } catch (_) {
-      return false;
     }
   }
 
@@ -2331,8 +2247,6 @@ class AppState extends ChangeNotifier {
         unawaited(_publishPhoneSinks(conn));
       } else if (pluginId == 'connectivityreport') {
         unawaited(_sendConnectivityReport(conn, force: true));
-      } else if (pluginId == 'lockdevice') {
-        unawaited(_sendLockState(conn));
       }
     }
     notifyListeners();
@@ -2460,127 +2374,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ---- Batch 3: photo, shared input, trusted networks, Bluetooth ----
-
-  /// The desktop asked for a photo (kdeconnect.photo). Capture
-  /// through the system camera, then stream the image to the
-  /// payload port the request named; a request without a port
-  /// gets the share shape instead (we name a port and the
-  /// desktop fetches). Cancelling the camera sends nothing.
-  Future<void> _handlePhotoRequest(
-    DeviceConnection conn,
-    Packet packet,
-  ) async {
-    final id = conn.remoteDeviceId;
-    if (id == null || !conn.isPaired) return;
-    if (!pluginSettings.isEnabled(id, 'photo')) {
-      _logLine('Photo request from ${conn.remoteName} dropped (plugin off)');
-      return;
-    }
-    _logLine('Photo requested by ${conn.remoteName}');
-    final path = await NativeBridge.capturePhoto();
-    if (path == null) {
-      _logLine('Photo capture cancelled');
-      return;
-    }
-    final file = File(path);
-    final port = (packet.payloadTransferInfo?['port'] as num?)?.toInt();
-    try {
-      if (port != null) {
-        await conn.sendStreamToPayloadPort(
-          port: port,
-          bytes: file.openRead(),
-        );
-      } else {
-        await conn.sendPayloadPacket(
-          type: 'kdeconnect.photo',
-          body: {'filename': path.split('/').last},
-          size: await file.length(),
-          bytes: file.openRead(),
-        );
-      }
-      _logLine('Photo sent to ${conn.remoteName}');
-    } catch (e) {
-      _logLine('Photo send failed: $e');
-    }
-  }
-
-  /// Take a photo now and send it to one desktop, unasked (the
-  /// device-page photo tile).
-  Future<bool> sendPhoto(String deviceId) async {
-    final conn = _connections[deviceId];
-    if (conn == null || !conn.isPaired) return false;
-    final path = await NativeBridge.capturePhoto();
-    if (path == null) return false;
-    final file = File(path);
-    try {
-      await conn.sendPayloadPacket(
-        type: 'kdeconnect.photo',
-        body: {'filename': path.split('/').last},
-        size: await file.length(),
-        bytes: file.openRead(),
-      );
-      _logLine('Photo sent to ${conn.remoteName}');
-      notifyListeners();
-      return true;
-    } catch (e) {
-      _logLine('Photo send failed: $e');
-      return false;
-    }
-  }
-
-  /// Desktop keyboard/mouse input for this phone
-  /// (kdeconnect.mousepad.request in the desktop-to-phone
-  /// direction). Applied by the accessibility receiver; without
-  /// that grant the packets are dropped and logged once in a
-  /// while, never queued.
-  DateTime? _lastInputDropLog;
-  Future<void> _handleRemoteInput(
-    DeviceConnection conn,
-    Packet packet,
-  ) async {
-    final id = conn.remoteDeviceId;
-    if (id == null || !conn.isPaired) return;
-    if (!pluginSettings.isEnabled(id, 'shareinputdevices')) return;
-    final applied = await NativeBridge.remoteInput(packet.body);
-    if (!applied) {
-      final now = DateTime.now();
-      if (_lastInputDropLog == null ||
-          now.difference(_lastInputDropLog!) > const Duration(seconds: 30)) {
-        _lastInputDropLog = now;
-        _logLine(
-          'Remote input from ${conn.remoteName} not applied '
-          '(accessibility receiver off?)',
-        );
-      }
-    }
-  }
-
-  /// The desktop wants to start or stop sharing its input
-  /// devices. Answer with whether this phone can accept input
-  /// right now (accessibility receiver enabled), in the stock
-  /// kdeconnect.shareinputdevices shape.
-  Future<void> _handleShareInputRequest(
-    DeviceConnection conn,
-    Packet packet,
-  ) async {
-    final id = conn.remoteDeviceId;
-    if (id == null || !conn.isPaired) return;
-    final status = await NativeBridge.accessibilityStatus();
-    final enabled = status['enabled'] == true;
-    _logLine(
-      'Share input ${packet.body['request'] == true ? 'started' : 'stopped'} '
-      'by ${conn.remoteName}; receiver ${enabled ? 'ready' : 'not enabled'}',
-    );
-    await _sendQuietly(
-      conn,
-      Packet.now('kdeconnect.shareinputdevices', {'state': enabled}),
-    );
-    await _sendQuietly(
-      conn,
-      Packet.now('kdeconnect.mousepad.keyboardstate', {'state': enabled}),
-    );
-  }
+  // ---- Batch 3: trusted networks, Bluetooth ----
 
   /// Re-read the SSID and apply the trusted-networks gate:
   /// advertising stops and live connections close on an

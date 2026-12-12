@@ -112,8 +112,11 @@ void main() {
       pluginForPacketType('kdeconnect.systemvolume.request'),
       'systemvolume',
     );
-    expect(pluginForPacketType('kdeconnect.lock'), 'lockdevice');
-    expect(pluginForPacketType('kdeconnect.lock.request'), 'lockdevice');
+    expect(pluginForPacketType('kdeconnect.lock'), isNull);
+    expect(pluginForPacketType('kdeconnect.lock.request'), isNull);
+    expect(pluginForPacketType('kdeconnect.photo'), isNull);
+    expect(pluginForPacketType('kdeconnect.findthisdevice.request'), isNull);
+    expect(pluginForPacketType('kdeconnect.shareinputdevices'), isNull);
     expect(
       pluginForPacketType('kdeconnect.connectivity_report', incoming: false),
       'connectivityreport',

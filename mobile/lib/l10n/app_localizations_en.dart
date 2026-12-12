@@ -256,14 +256,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get play => 'Play';
 
   @override
-  String get pluginBattery => 'Battery';
+  String get pluginBattery => 'Share battery status';
 
   @override
   String get pluginBatteryDesc =>
       'Send this phone\'s battery status to the desktop.';
 
   @override
-  String get pluginClipboard => 'Clipboard';
+  String get pluginClipboard => 'Clipboard sharing';
 
   @override
   String get pluginClipboardDesc =>
@@ -278,7 +278,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get pluginFindMyPhone => 'Find my phone';
+  String get pluginFindMyPhone => 'Ring this phone from desktop';
 
   @override
   String get pluginFindMyPhoneDesc => 'Ring this phone from the desktop.';
@@ -294,7 +294,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginMprisTile => 'Multimedia control';
 
   @override
-  String get pluginNotification => 'Notifications';
+  String get pluginNotification => 'Notification sharing';
 
   @override
   String get pluginNotificationDesc =>
@@ -311,7 +311,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginPresenterTile => 'Presentation remote';
 
   @override
-  String get pluginRemoteInput => 'Remote input';
+  String get pluginRemoteInput => 'Remote touchpad and keyboard';
 
   @override
   String get pluginRemoteInputDesc => 'Touchpad and keyboard for the desktop.';
@@ -320,7 +320,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginRemoteInputTile => 'Remote input';
 
   @override
-  String get pluginRunCommand => 'Run commands';
+  String get pluginRunCommand => 'Run desktop commands';
 
   @override
   String get pluginRunCommandDesc =>
@@ -338,7 +338,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginSettingsTitle => 'Plugin settings';
 
   @override
-  String get pluginSftp => 'Browse files (SFTP)';
+  String get pluginSftp => 'Browse phone files (SFTP)';
 
   @override
   String get pluginSftpDesc =>
@@ -356,7 +356,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'All-files access not granted, tap to allow browsing';
 
   @override
-  String get pluginShare => 'Send file';
+  String get pluginShare => 'File sharing';
 
   @override
   String get pluginShareDesc =>
@@ -366,7 +366,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginShareTile => 'Send file';
 
   @override
-  String get pluginSystemVolume => 'System volume';
+  String get pluginSystemVolume => 'Desktop volume control';
 
   @override
   String get pluginSystemVolumeDesc => 'Control the desktop speaker volume.';
@@ -710,7 +710,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Allow installs from this app on the settings page that opened, then come back and tap Install again.';
 
   @override
-  String get notificationAccess => 'Notification access';
+  String get notificationAccess => 'Allow notification access';
 
   @override
   String get notificationAccessBody =>
@@ -780,57 +780,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'No apps found yet. Apps appear here once installed or once they send a notification.';
 
   @override
-  String get pluginReceiveNotifications => 'Receive notifications';
+  String get pluginReceiveNotifications => 'Show desktop notifications';
 
   @override
   String get pluginReceiveNotificationsDesc =>
       'Show desktop notifications on this phone.';
 
   @override
-  String get pluginFindThisDevice => 'Find this device';
-
-  @override
-  String get pluginFindThisDeviceDesc => 'Ring the desktop from this phone.';
-
-  @override
-  String get pluginFindThisDeviceTile => 'Ring Desktop';
-
-  @override
-  String get pluginLockDevice => 'Lock device';
-
-  @override
-  String get pluginLockDeviceDesc =>
-      'Lock the desktop from this phone, and let the desktop lock this phone.';
-
-  @override
-  String get pluginLockDeviceTile => 'Lock Desktop';
-
-  @override
-  String get pluginConnectivityReport => 'Connectivity report';
+  String get pluginConnectivityReport => 'Share signal and network type';
 
   @override
   String get pluginConnectivityReportDesc =>
       'Share cellular signal strength and network type with the desktop.';
-
-  @override
-  String get ringDesktopSent => 'Ringing the desktop.';
-
-  @override
-  String get lockDesktopSent => 'Lock requested on the desktop.';
-
-  @override
-  String get lockAdminTitle => 'Allow the desktop to lock this phone';
-
-  @override
-  String get lockAdminGranted =>
-      'Device admin is on. The desktop can lock this phone.';
-
-  @override
-  String get lockAdminMissing =>
-      'Needs device admin, granted on the system page. Only locking is allowed.';
-
-  @override
-  String get lockAdminButton => 'Open device admin settings';
 
   @override
   String get connectivityPermTitle => 'Phone state permission';
@@ -858,46 +819,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sftpRemoveFolder => 'Remove';
-
-  @override
-  String get pluginPhoto => 'Photo';
-
-  @override
-  String get pluginPhotoDesc =>
-      'Let the desktop open this phone\'s camera and receive the photo.';
-
-  @override
-  String get pluginPhotoTile => 'Take Photo';
-
-  @override
-  String get pluginShareInput => 'Share input devices';
-
-  @override
-  String get pluginShareInputDesc =>
-      'Let the desktop control this phone with its keyboard and mouse.';
-
-  @override
-  String get pluginShareInputTile => 'Desktop Input';
-
-  @override
-  String get photoSent => 'Photo sent.';
-
-  @override
-  String get photoFailed => 'Photo was not sent.';
-
-  @override
-  String get accessibilityTitle => 'Input receiver (accessibility)';
-
-  @override
-  String get accessibilityGranted =>
-      'Enabled. A paired desktop can control this phone.';
-
-  @override
-  String get accessibilityMissing =>
-      'Needed before a desktop can control this phone. Enable HyprConnect under Accessibility.';
-
-  @override
-  String get accessibilityButton => 'Open accessibility settings';
 
   @override
   String get batch3Title => 'Networks and Bluetooth';

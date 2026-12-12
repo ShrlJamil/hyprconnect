@@ -24,7 +24,6 @@ class _Batch3SettingsPageState extends State<Batch3SettingsPage>
   String? _ssid;
   bool _hasLocation = false;
   Map<String, dynamic> _bluetooth = const {};
-  bool _accessibilityEnabled = false;
 
   AppState get appState => widget.appState;
 
@@ -49,13 +48,11 @@ class _Batch3SettingsPageState extends State<Batch3SettingsPage>
   Future<void> _refresh() async {
     final ssid = await NativeBridge.currentSsid();
     final bluetooth = await NativeBridge.bluetoothStatus();
-    final accessibility = await NativeBridge.accessibilityStatus();
     if (!mounted) return;
     setState(() {
       _ssid = ssid['ssid'] as String?;
       _hasLocation = ssid['hasLocationPermission'] == true;
       _bluetooth = bluetooth;
-      _accessibilityEnabled = accessibility['enabled'] == true;
     });
   }
 
@@ -104,29 +101,6 @@ class _Batch3SettingsPageState extends State<Batch3SettingsPage>
               '';
           return ListView(
             children: [
-              // The Desktop Input tile lands here: the receiver
-              // needs the accessibility grant before anything
-              // else on this page matters for it.
-              ListTile(
-                leading: const Icon(Icons.accessibility_new),
-                title: Text(l.accessibilityTitle),
-                subtitle: Text(
-                  _accessibilityEnabled
-                      ? l.accessibilityGranted
-                      : l.accessibilityMissing,
-                ),
-                trailing: _accessibilityEnabled
-                    ? const Icon(Icons.check_circle, color: Colors.green)
-                    : const Icon(Icons.chevron_right),
-                onTap: _accessibilityEnabled
-                    ? null
-                    : () async {
-                        await NativeBridge.openAccessibilitySettings();
-                        await Future<void>.delayed(const Duration(seconds: 1));
-                        await _refresh();
-                      },
-              ),
-              const Divider(),
               ListTile(
                 title: Text(
                   l.trustedNetworksTitle,

@@ -76,7 +76,7 @@ void main() {
     }
   });
 
-  test('catalog matches the daemon plugin list and order', () {
+  test('catalog lists the mobile plugins in daemon order', () {
     expect(pluginCatalog.map((p) => p.id).toList(), [
       'clipboard',
       'share',
@@ -90,13 +90,9 @@ void main() {
       'findmyphone',
       'runcommand',
       'receivenotifications',
-      'findthisdevice',
-      'lockdevice',
       'connectivityreport',
-      'photo',
-      'shareinputdevices',
     ]);
-    // The ten device-page tiles each map to exactly one plugin.
+    // The six device-page tiles each map to exactly one plugin.
     expect(deviceTiles.map((t) => t.pluginId).toList(), [
       'share',
       'clipboard',
@@ -104,10 +100,6 @@ void main() {
       'mpris',
       'remoteinput',
       'runcommand',
-      'findthisdevice',
-      'lockdevice',
-      'photo',
-      'shareinputdevices',
     ]);
   });
 }

@@ -23,6 +23,22 @@ class NativeBridge {
     }
   }
 
+  /// Refresh the persistent foreground notification with the
+  /// names of the paired devices currently connected (empty when
+  /// none). Wording is native string resources, so the system
+  /// locale decides the language; only names cross the bridge.
+  static Future<void> updateConnectionNotification(
+    List<String> deviceNames,
+  ) async {
+    try {
+      await _channel.invokeMethod<void>('updateConnectionNotification', {
+        'deviceNames': deviceNames,
+      });
+    } catch (_) {
+      // No native side: no notification to refresh.
+    }
+  }
+
   /// Whether the keep-alive service is running right now, and what
   /// it last recorded about itself (started, crashed, destroyed).
   /// This is the evidence that separates "the service never
@@ -587,32 +603,6 @@ class NativeBridge {
     }
   }
 
-  /// {adminActive, locked} for the lock plugin.
-  static Future<Map<String, dynamic>> lockStatus() async {
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'lockStatus',
-      );
-      return raw?.cast<String, dynamic>() ?? const {};
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  static Future<void> openLockAdminSettings() async {
-    try {
-      await _channel.invokeMethod<void>('openLockAdminSettings');
-    } catch (_) {}
-  }
-
-  static Future<bool> lockPhone() async {
-    try {
-      return await _channel.invokeMethod<bool>('lockPhone') ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
   /// {permission, signalStrengths} in the KDE
   /// connectivity_report shape.
   static Future<Map<String, dynamic>> connectivityReport() async {
@@ -687,49 +677,6 @@ class NativeBridge {
   }
 
   // ---- Batch 3 ------------------------------------------------
-
-  /// Take a photo with the system camera app; returns the
-  /// captured file's path, or null when cancelled or no camera
-  /// app answered. No CAMERA permission is involved.
-  static Future<String?> capturePhoto() async {
-    try {
-      return await _channel.invokeMethod<String>('capturePhoto');
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Apply one desktop mousepad packet body through the
-  /// accessibility input receiver. False when the service is
-  /// not enabled or the body cannot be applied.
-  static Future<bool> remoteInput(Map<String, dynamic> body) async {
-    try {
-      return await _channel.invokeMethod<bool>('remoteInput', {
-            'body': body,
-          }) ??
-          false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// {enabled, running} for the accessibility input receiver.
-  static Future<Map<String, dynamic>> accessibilityStatus() async {
-    try {
-      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'accessibilityStatus',
-      );
-      return raw?.cast<String, dynamic>() ?? const {};
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  static Future<void> openAccessibilitySettings() async {
-    try {
-      await _channel.invokeMethod<void>('openAccessibilitySettings');
-    } catch (_) {}
-  }
 
   /// {ssid, hasLocationPermission}: the current Wi-Fi SSID, or
   /// null when unknown (not on Wi-Fi, or location permission

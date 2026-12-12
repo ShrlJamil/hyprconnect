@@ -21,22 +21,11 @@ class Capabilities {
     'kdeconnect.battery.request',
     'kdeconnect.findmyphone.request',
     'kdeconnect.runcommand',
-    'kdeconnect.mousepad.request',
     'kdeconnect.presenter',
-    // Batch 2: desktop notifications for this phone, requests
-    // for this phone's volume sinks, and lock requests/state.
+    // Batch 2: desktop notifications for this phone and
+    // requests for this phone's volume sinks.
     'kdeconnect.notification',
     'kdeconnect.systemvolume.request',
-    'kdeconnect.lock',
-    'kdeconnect.lock.request',
-    // Batch 3: the desktop asks for a photo, asks this phone to
-    // accept its keyboard and mouse (the input itself rides
-    // kdeconnect.mousepad.request, already listed), and reports
-    // its shared-input and keyboard state.
-    'kdeconnect.photo',
-    'kdeconnect.shareinputdevices',
-    'kdeconnect.shareinputdevices.request',
-    'kdeconnect.mousepad.keyboardstate',
   ];
 
   /// Types the phone sends.
@@ -56,21 +45,10 @@ class Capabilities {
     'kdeconnect.runcommand.output',
     'kdeconnect.battery',
     // Batch 2: this phone's sinks, desktop notifications
-    // request, ring/lock requests for the desktop, lock state,
-    // and the cellular connectivity report.
+    // request, and the cellular connectivity report.
     'kdeconnect.systemvolume',
     'kdeconnect.notification.request',
-    'kdeconnect.findthisdevice.request',
-    'kdeconnect.lock',
-    'kdeconnect.lock.request',
     'kdeconnect.connectivity_report',
-    // Batch 3: a photo for the desktop, this phone's
-    // shared-input acceptance and keyboard state, and a request
-    // for the desktop to share its input devices.
-    'kdeconnect.photo',
-    'kdeconnect.shareinputdevices',
-    'kdeconnect.shareinputdevices.request',
-    'kdeconnect.mousepad.keyboardstate',
   ];
 }
 
@@ -101,14 +79,7 @@ String? pluginForPacketType(String type, {bool incoming = true}) {
     'kdeconnect.mousepad.request' => 'remoteinput',
     'kdeconnect.battery' || 'kdeconnect.battery.request' => 'battery',
     'kdeconnect.findmyphone.request' => 'findmyphone',
-    'kdeconnect.findthisdevice.request' ||
-    'kdeconnect.findthisdevice' => 'findthisdevice',
-    'kdeconnect.lock' || 'kdeconnect.lock.request' => 'lockdevice',
     'kdeconnect.connectivity_report' => 'connectivityreport',
-    'kdeconnect.photo' => 'photo',
-    'kdeconnect.shareinputdevices' ||
-    'kdeconnect.shareinputdevices.request' ||
-    'kdeconnect.mousepad.keyboardstate' => 'shareinputdevices',
     _ => null,
   };
 }

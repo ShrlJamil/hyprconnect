@@ -255,13 +255,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get play => 'Putar';
 
   @override
-  String get pluginBattery => 'Baterai';
+  String get pluginBattery => 'Bagikan status baterai';
 
   @override
   String get pluginBatteryDesc => 'Kirim status baterai HP ke desktop.';
 
   @override
-  String get pluginClipboard => 'Papan klip';
+  String get pluginClipboard => 'Berbagi papan klip';
 
   @override
   String get pluginClipboardDesc =>
@@ -276,7 +276,7 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get pluginFindMyPhone => 'Cari HP';
+  String get pluginFindMyPhone => 'Bunyikan HP dari desktop';
 
   @override
   String get pluginFindMyPhoneDesc => 'Bunyikan HP dari desktop.';
@@ -291,7 +291,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginMprisTile => 'Kendali multimedia';
 
   @override
-  String get pluginNotification => 'Notifikasi';
+  String get pluginNotification => 'Berbagi notifikasi';
 
   @override
   String get pluginNotificationDesc =>
@@ -308,7 +308,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginPresenterTile => 'Presentation remote';
 
   @override
-  String get pluginRemoteInput => 'Masukan jarak jauh';
+  String get pluginRemoteInput => 'Touchpad dan keyboard jarak jauh';
 
   @override
   String get pluginRemoteInputDesc => 'Touchpad dan keyboard untuk desktop.';
@@ -317,7 +317,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginRemoteInputTile => 'Masukan jarak jauh';
 
   @override
-  String get pluginRunCommand => 'Jalankan perintah';
+  String get pluginRunCommand => 'Jalankan perintah desktop';
 
   @override
   String get pluginRunCommandDesc =>
@@ -335,7 +335,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginSettingsTitle => 'Pengesetan plugin';
 
   @override
-  String get pluginSftp => 'Jelajah file (SFTP)';
+  String get pluginSftp => 'Jelajah file HP (SFTP)';
 
   @override
   String get pluginSftpDesc =>
@@ -353,7 +353,7 @@ class AppLocalizationsId extends AppLocalizations {
       'Akses semua file belum diberikan, ketuk untuk mengizinkan';
 
   @override
-  String get pluginShare => 'Kirim file';
+  String get pluginShare => 'Berbagi file';
 
   @override
   String get pluginShareDesc =>
@@ -363,7 +363,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginShareTile => 'Kirim file';
 
   @override
-  String get pluginSystemVolume => 'Volume sistem';
+  String get pluginSystemVolume => 'Kendali volume desktop';
 
   @override
   String get pluginSystemVolumeDesc => 'Atur volume speaker desktop.';
@@ -707,7 +707,7 @@ class AppLocalizationsId extends AppLocalizations {
       'Izinkan pemasangan dari aplikasi ini di halaman pengaturan yang terbuka, lalu kembali dan ketuk Pasang lagi.';
 
   @override
-  String get notificationAccess => 'Akses notifikasi';
+  String get notificationAccess => 'Izinkan akses notifikasi';
 
   @override
   String get notificationAccessBody =>
@@ -777,57 +777,18 @@ class AppLocalizationsId extends AppLocalizations {
       'Belum ada aplikasi. Aplikasi muncul di sini setelah terpasang atau setelah mengirim notifikasi.';
 
   @override
-  String get pluginReceiveNotifications => 'Terima notifikasi';
+  String get pluginReceiveNotifications => 'Tampilkan notifikasi desktop';
 
   @override
   String get pluginReceiveNotificationsDesc =>
       'Tampilkan notifikasi desktop di HP ini.';
 
   @override
-  String get pluginFindThisDevice => 'Cari perangkat ini';
-
-  @override
-  String get pluginFindThisDeviceDesc => 'Bunyikan desktop dari HP ini.';
-
-  @override
-  String get pluginFindThisDeviceTile => 'Bunyikan Desktop';
-
-  @override
-  String get pluginLockDevice => 'Kunci perangkat';
-
-  @override
-  String get pluginLockDeviceDesc =>
-      'Kunci desktop dari HP ini, dan izinkan desktop mengunci HP ini.';
-
-  @override
-  String get pluginLockDeviceTile => 'Kunci Desktop';
-
-  @override
-  String get pluginConnectivityReport => 'Laporan konektivitas';
+  String get pluginConnectivityReport => 'Bagikan sinyal dan jenis jaringan';
 
   @override
   String get pluginConnectivityReportDesc =>
       'Bagikan kekuatan sinyal seluler dan jenis jaringan ke desktop.';
-
-  @override
-  String get ringDesktopSent => 'Membunyikan desktop.';
-
-  @override
-  String get lockDesktopSent => 'Permintaan kunci dikirim ke desktop.';
-
-  @override
-  String get lockAdminTitle => 'Izinkan desktop mengunci HP ini';
-
-  @override
-  String get lockAdminGranted =>
-      'Admin perangkat aktif. Desktop bisa mengunci HP ini.';
-
-  @override
-  String get lockAdminMissing =>
-      'Perlu admin perangkat, diberikan di halaman sistem. Hanya mengunci yang diizinkan.';
-
-  @override
-  String get lockAdminButton => 'Buka pengaturan admin perangkat';
 
   @override
   String get connectivityPermTitle => 'Izin status telepon';
@@ -855,46 +816,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get sftpRemoveFolder => 'Hapus';
-
-  @override
-  String get pluginPhoto => 'Foto';
-
-  @override
-  String get pluginPhotoDesc =>
-      'Izinkan desktop membuka kamera HP ini dan menerima fotonya.';
-
-  @override
-  String get pluginPhotoTile => 'Ambil Foto';
-
-  @override
-  String get pluginShareInput => 'Berbagi perangkat masukan';
-
-  @override
-  String get pluginShareInputDesc =>
-      'Izinkan desktop mengendalikan HP ini dengan keyboard dan mouse-nya.';
-
-  @override
-  String get pluginShareInputTile => 'Masukan Desktop';
-
-  @override
-  String get photoSent => 'Foto terkirim.';
-
-  @override
-  String get photoFailed => 'Foto tidak terkirim.';
-
-  @override
-  String get accessibilityTitle => 'Penerima masukan (aksesibilitas)';
-
-  @override
-  String get accessibilityGranted =>
-      'Aktif. Desktop yang terhubung bisa mengendalikan HP ini.';
-
-  @override
-  String get accessibilityMissing =>
-      'Diperlukan sebelum desktop bisa mengendalikan HP ini. Aktifkan HyprConnect di Aksesibilitas.';
-
-  @override
-  String get accessibilityButton => 'Buka pengaturan aksesibilitas';
 
   @override
   String get batch3Title => 'Jaringan dan Bluetooth';

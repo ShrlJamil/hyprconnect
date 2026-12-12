@@ -2,14 +2,10 @@ package io.github.shrljamil.hyprconnect_mobile
 
 import android.Manifest
 import android.app.Activity
-import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.admin.DeviceAdminReceiver
-import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -35,8 +31,8 @@ import java.io.File
 
 /// Batch 2 native pieces: this phone's volume streams as
 /// kdeconnect.systemvolume sinks, desktop notifications posted
-/// on this phone (receivenotifications), device-admin locking
-/// (lockdevice), the cellular connectivity report, and the
+/// on this phone (receivenotifications), the cellular
+/// connectivity report, and the
 /// extra SFTP roots (SD card volumes plus user-chosen SAF
 /// folders). Everything is lazy: listeners register only when
 /// the Dart side asks, and nothing polls.
@@ -194,53 +190,6 @@ class DesktopNotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
         NativeBridge.emit("desktopNotificationDismissed", mapOf("id" to id))
-    }
-}
-
-/// Device-admin receiver for the lockdevice plugin. Only the
-/// force-lock policy is requested; the user grants it on the
-/// system device-admin page from the plugin settings.
-class LockAdminReceiver : DeviceAdminReceiver()
-
-object PhoneLock {
-    fun adminComponent(context: Context): ComponentName =
-        ComponentName(context, LockAdminReceiver::class.java)
-
-    fun status(context: Context): Map<String, Any> {
-        val policy = context.getSystemService(DevicePolicyManager::class.java)
-        val keyguard = context.getSystemService(KeyguardManager::class.java)
-        return mapOf(
-            "adminActive" to (policy?.isAdminActive(adminComponent(context)) ?: false),
-            "locked" to (keyguard?.isKeyguardLocked ?: false),
-        )
-    }
-
-    /// Lock this phone now. False when device admin is not
-    /// granted yet (the settings page explains the setup).
-    fun lockNow(context: Context): Boolean {
-        val policy = context.getSystemService(DevicePolicyManager::class.java)
-            ?: return false
-        if (!policy.isAdminActive(adminComponent(context))) return false
-        return try {
-            policy.lockNow()
-            true
-        } catch (_: SecurityException) {
-            false
-        }
-    }
-
-    fun openAdminSettings(context: Context) {
-        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-            .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent(context))
-            .putExtra(
-                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                context.getString(R.string.lock_admin_explanation),
-            )
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(intent)
-        } catch (_: Exception) {
-        }
     }
 }
 

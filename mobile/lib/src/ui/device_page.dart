@@ -18,7 +18,6 @@ import '../../l10n/l10n.dart';
 import '../protocol/protocol.dart';
 import '../settings/plugin_settings.dart';
 import 'app_state.dart';
-import 'batch3_settings_page.dart';
 import 'encryption_info_page.dart';
 import 'feature_placeholder_page.dart';
 import 'multimedia_page.dart';
@@ -36,10 +35,6 @@ IconData _tileIcon(String pluginId) {
     'mpris' => Icons.music_note,
     'remoteinput' => Icons.mouse,
     'runcommand' => Icons.terminal,
-    'findthisdevice' => Icons.volume_up,
-    'lockdevice' => Icons.lock,
-    'photo' => Icons.camera_alt,
-    'shareinputdevices' => Icons.keyboard,
     _ => Icons.extension,
   };
 }
@@ -264,40 +259,6 @@ class _DevicePageState extends State<DevicePage> {
         MaterialPageRoute<void>(
           builder: (context) =>
               RemoteInputPage(appState: _appState, entry: _entry),
-        ),
-      );
-      return;
-    }
-    if (pluginId == 'findthisdevice') {
-      unawaited(
-        _appState.ringDesktop(_entry.deviceId).then((sent) {
-          if (mounted && sent) _snack(context.l10n.ringDesktopSent);
-        }),
-      );
-      return;
-    }
-    if (pluginId == 'lockdevice') {
-      unawaited(
-        _appState.lockDesktop(_entry.deviceId).then((sent) {
-          if (mounted && sent) _snack(context.l10n.lockDesktopSent);
-        }),
-      );
-      return;
-    }
-    if (pluginId == 'photo') {
-      unawaited(
-        _appState.sendPhoto(_entry.deviceId).then((sent) {
-          if (mounted) {
-            _snack(sent ? context.l10n.photoSent : context.l10n.photoFailed);
-          }
-        }),
-      );
-      return;
-    }
-    if (pluginId == 'shareinputdevices') {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (context) => Batch3SettingsPage(appState: _appState),
         ),
       );
       return;

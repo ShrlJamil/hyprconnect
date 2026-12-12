@@ -101,6 +101,13 @@ object NativeBridge {
                     "startKeepAlive" -> {
                         result.success(KeepAliveService.start(app))
                     }
+                    "updateConnectionNotification" -> {
+                        val names =
+                            call.argument<List<String>>("deviceNames")
+                                ?: emptyList()
+                        KeepAliveService.updateConnectedDevices(app, names)
+                        result.success(null)
+                    }
                     "keepAliveStatus" -> {
                         result.success(
                             "running=${KeepAliveService.isRunning(app)}, " +
@@ -340,16 +347,6 @@ object NativeBridge {
                             NotificationSyncService.instance?.dismiss(id) ?: false,
                         )
                     }
-                    "lockStatus" -> {
-                        result.success(PhoneLock.status(app))
-                    }
-                    "openLockAdminSettings" -> {
-                        PhoneLock.openAdminSettings(app)
-                        result.success(null)
-                    }
-                    "lockPhone" -> {
-                        result.success(PhoneLock.lockNow(app))
-                    }
                     "connectivityReport" -> {
                         ConnectivityReport.startWatching(app)
                         result.success(ConnectivityReport.report(app))
@@ -400,32 +397,6 @@ object NativeBridge {
                     }
                     "removeSftpRoot" -> {
                         SftpRoots.remove(app, call.argument<String>("uri") ?: "")
-                        result.success(null)
-                    }
-                    "capturePhoto" -> {
-                        PhotoCapture.start(app) { path ->
-                            android.os.Handler(android.os.Looper.getMainLooper())
-                                .post { result.success(path) }
-                        }
-                    }
-                    "remoteInput" -> {
-                        @Suppress("UNCHECKED_CAST")
-                        val body = call.argument<Map<String, Any?>>("body")
-                            ?: emptyMap()
-                        result.success(
-                            InputReceiverService.instance?.apply(body) ?: false,
-                        )
-                    }
-                    "accessibilityStatus" -> {
-                        result.success(
-                            mapOf(
-                                "enabled" to InputReceiverService.isEnabled(app),
-                                "running" to (InputReceiverService.instance != null),
-                            ),
-                        )
-                    }
-                    "openAccessibilitySettings" -> {
-                        InputReceiverService.openSettings(app)
                         result.success(null)
                     }
                     "currentSsid" -> {

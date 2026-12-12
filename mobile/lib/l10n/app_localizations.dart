@@ -551,7 +551,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginBattery.
   ///
   /// In en, this message translates to:
-  /// **'Battery'**
+  /// **'Share battery status'**
   String get pluginBattery;
 
   /// No description provided for @pluginBatteryDesc.
@@ -563,7 +563,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginClipboard.
   ///
   /// In en, this message translates to:
-  /// **'Clipboard'**
+  /// **'Clipboard sharing'**
   String get pluginClipboard;
 
   /// No description provided for @pluginClipboardDesc.
@@ -587,7 +587,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginFindMyPhone.
   ///
   /// In en, this message translates to:
-  /// **'Find my phone'**
+  /// **'Ring this phone from desktop'**
   String get pluginFindMyPhone;
 
   /// No description provided for @pluginFindMyPhoneDesc.
@@ -617,7 +617,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginNotification.
   ///
   /// In en, this message translates to:
-  /// **'Notifications'**
+  /// **'Notification sharing'**
   String get pluginNotification;
 
   /// No description provided for @pluginNotificationDesc.
@@ -647,7 +647,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginRemoteInput.
   ///
   /// In en, this message translates to:
-  /// **'Remote input'**
+  /// **'Remote touchpad and keyboard'**
   String get pluginRemoteInput;
 
   /// No description provided for @pluginRemoteInputDesc.
@@ -665,7 +665,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginRunCommand.
   ///
   /// In en, this message translates to:
-  /// **'Run commands'**
+  /// **'Run desktop commands'**
   String get pluginRunCommand;
 
   /// No description provided for @pluginRunCommandDesc.
@@ -695,7 +695,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginSftp.
   ///
   /// In en, this message translates to:
-  /// **'Browse files (SFTP)'**
+  /// **'Browse phone files (SFTP)'**
   String get pluginSftp;
 
   /// No description provided for @pluginSftpDesc.
@@ -725,7 +725,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginShare.
   ///
   /// In en, this message translates to:
-  /// **'Send file'**
+  /// **'File sharing'**
   String get pluginShare;
 
   /// No description provided for @pluginShareDesc.
@@ -743,7 +743,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginSystemVolume.
   ///
   /// In en, this message translates to:
-  /// **'System volume'**
+  /// **'Desktop volume control'**
   String get pluginSystemVolume;
 
   /// No description provided for @pluginSystemVolumeDesc.
@@ -1385,7 +1385,7 @@ abstract class AppLocalizations {
   /// No description provided for @notificationAccess.
   ///
   /// In en, this message translates to:
-  /// **'Notification access'**
+  /// **'Allow notification access'**
   String get notificationAccess;
 
   /// No description provided for @notificationAccessBody.
@@ -1499,7 +1499,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginReceiveNotifications.
   ///
   /// In en, this message translates to:
-  /// **'Receive notifications'**
+  /// **'Show desktop notifications'**
   String get pluginReceiveNotifications;
 
   /// No description provided for @pluginReceiveNotificationsDesc.
@@ -1508,46 +1508,10 @@ abstract class AppLocalizations {
   /// **'Show desktop notifications on this phone.'**
   String get pluginReceiveNotificationsDesc;
 
-  /// No description provided for @pluginFindThisDevice.
-  ///
-  /// In en, this message translates to:
-  /// **'Find this device'**
-  String get pluginFindThisDevice;
-
-  /// No description provided for @pluginFindThisDeviceDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Ring the desktop from this phone.'**
-  String get pluginFindThisDeviceDesc;
-
-  /// No description provided for @pluginFindThisDeviceTile.
-  ///
-  /// In en, this message translates to:
-  /// **'Ring Desktop'**
-  String get pluginFindThisDeviceTile;
-
-  /// No description provided for @pluginLockDevice.
-  ///
-  /// In en, this message translates to:
-  /// **'Lock device'**
-  String get pluginLockDevice;
-
-  /// No description provided for @pluginLockDeviceDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Lock the desktop from this phone, and let the desktop lock this phone.'**
-  String get pluginLockDeviceDesc;
-
-  /// No description provided for @pluginLockDeviceTile.
-  ///
-  /// In en, this message translates to:
-  /// **'Lock Desktop'**
-  String get pluginLockDeviceTile;
-
   /// No description provided for @pluginConnectivityReport.
   ///
   /// In en, this message translates to:
-  /// **'Connectivity report'**
+  /// **'Share signal and network type'**
   String get pluginConnectivityReport;
 
   /// No description provided for @pluginConnectivityReportDesc.
@@ -1555,42 +1519,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share cellular signal strength and network type with the desktop.'**
   String get pluginConnectivityReportDesc;
-
-  /// No description provided for @ringDesktopSent.
-  ///
-  /// In en, this message translates to:
-  /// **'Ringing the desktop.'**
-  String get ringDesktopSent;
-
-  /// No description provided for @lockDesktopSent.
-  ///
-  /// In en, this message translates to:
-  /// **'Lock requested on the desktop.'**
-  String get lockDesktopSent;
-
-  /// No description provided for @lockAdminTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow the desktop to lock this phone'**
-  String get lockAdminTitle;
-
-  /// No description provided for @lockAdminGranted.
-  ///
-  /// In en, this message translates to:
-  /// **'Device admin is on. The desktop can lock this phone.'**
-  String get lockAdminGranted;
-
-  /// No description provided for @lockAdminMissing.
-  ///
-  /// In en, this message translates to:
-  /// **'Needs device admin, granted on the system page. Only locking is allowed.'**
-  String get lockAdminMissing;
-
-  /// No description provided for @lockAdminButton.
-  ///
-  /// In en, this message translates to:
-  /// **'Open device admin settings'**
-  String get lockAdminButton;
 
   /// No description provided for @connectivityPermTitle.
   ///
@@ -1639,78 +1567,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove'**
   String get sftpRemoveFolder;
-
-  /// No description provided for @pluginPhoto.
-  ///
-  /// In en, this message translates to:
-  /// **'Photo'**
-  String get pluginPhoto;
-
-  /// No description provided for @pluginPhotoDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Let the desktop open this phone\'s camera and receive the photo.'**
-  String get pluginPhotoDesc;
-
-  /// No description provided for @pluginPhotoTile.
-  ///
-  /// In en, this message translates to:
-  /// **'Take Photo'**
-  String get pluginPhotoTile;
-
-  /// No description provided for @pluginShareInput.
-  ///
-  /// In en, this message translates to:
-  /// **'Share input devices'**
-  String get pluginShareInput;
-
-  /// No description provided for @pluginShareInputDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Let the desktop control this phone with its keyboard and mouse.'**
-  String get pluginShareInputDesc;
-
-  /// No description provided for @pluginShareInputTile.
-  ///
-  /// In en, this message translates to:
-  /// **'Desktop Input'**
-  String get pluginShareInputTile;
-
-  /// No description provided for @photoSent.
-  ///
-  /// In en, this message translates to:
-  /// **'Photo sent.'**
-  String get photoSent;
-
-  /// No description provided for @photoFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Photo was not sent.'**
-  String get photoFailed;
-
-  /// No description provided for @accessibilityTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Input receiver (accessibility)'**
-  String get accessibilityTitle;
-
-  /// No description provided for @accessibilityGranted.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled. A paired desktop can control this phone.'**
-  String get accessibilityGranted;
-
-  /// No description provided for @accessibilityMissing.
-  ///
-  /// In en, this message translates to:
-  /// **'Needed before a desktop can control this phone. Enable HyprConnect under Accessibility.'**
-  String get accessibilityMissing;
-
-  /// No description provided for @accessibilityButton.
-  ///
-  /// In en, this message translates to:
-  /// **'Open accessibility settings'**
-  String get accessibilityButton;
 
   /// No description provided for @batch3Title.
   ///

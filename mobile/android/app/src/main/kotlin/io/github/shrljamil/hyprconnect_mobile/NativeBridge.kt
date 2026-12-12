@@ -73,6 +73,24 @@ object NativeBridge {
         }
     }
 
+    /// The Dart call waiting on the document-tree picker.
+    @Volatile
+    private var pendingSftpRootResult: MethodChannel.Result? = null
+
+    /// The system folder picker answered (MainActivity
+    /// forwards its activity result here).
+    fun onSftpRootPicked(resultCode: Int, data: Intent?) {
+        val result = pendingSftpRootResult ?: return
+        pendingSftpRootResult = null
+        val uri = data?.data
+        val context = MainActivity.instance?.applicationContext
+        if (resultCode != android.app.Activity.RESULT_OK || uri == null || context == null) {
+            result.success(null)
+            return
+        }
+        result.success(SftpRoots.addPicked(context, uri, data.flags))
+    }
+
     fun register(engine: FlutterEngine, context: Context) {
         val app = context.applicationContext
         val methodChannel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)
@@ -237,6 +255,31 @@ object NativeBridge {
                                 ?.performAction(id, action) ?: false,
                         )
                     }
+                    "updateRemoteMedia" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val state = call.arguments as? Map<String, Any?>
+                        RemoteMediaSession.update(app, state)
+                        result.success(null)
+                    }
+                    "ringPhone" -> {
+                        val name = call.argument<String>("deviceName") ?: ""
+                        FindMyPhone.start(app, name)
+                        result.success(null)
+                    }
+                    "launcherApps" -> {
+                        result.success(launcherApps(app))
+                    }
+                    "albumArt" -> {
+                        val url = call.argument<String>("albumArtUrl") ?: ""
+                        // A remote cover is fetched here, off the
+                        // platform thread.
+                        Thread {
+                            val bytes = NotificationSyncService.instance
+                                ?.albumArtBytes(url)
+                            android.os.Handler(android.os.Looper.getMainLooper())
+                                .post { result.success(bytes) }
+                        }.start()
+                    }
                     "notificationReply" -> {
                         val replyId =
                             call.argument<String>("requestReplyId") ?: ""
@@ -245,6 +288,206 @@ object NativeBridge {
                             NotificationSyncService.instance
                                 ?.performReply(replyId, message) ?: false,
                         )
+                    }
+                    "defaultDeviceName" -> {
+                        // The name a fresh identity starts with:
+                        // the user's device name when set, else
+                        // the phone model, like stock KDE Connect.
+                        val global = try {
+                            android.provider.Settings.Global.getString(
+                                app.contentResolver,
+                                android.provider.Settings.Global.DEVICE_NAME,
+                            )
+                        } catch (_: Exception) {
+                            null
+                        }
+                        result.success(
+                            global?.takeIf { it.isNotBlank() }
+                                ?: android.os.Build.MODEL,
+                        )
+                    }
+                    // ---- Batch 2 ----
+                    "phoneSinks" -> {
+                        PhoneVolume.startWatching(app)
+                        result.success(PhoneVolume.sinks(app))
+                    }
+                    "setPhoneSink" -> {
+                        val name = call.argument<String>("name") ?: ""
+                        val volume = call.argument<Number>("volume")?.toInt()
+                        val muted = call.argument<Boolean>("muted")
+                        result.success(PhoneVolume.apply(app, name, volume, muted))
+                    }
+                    "showDesktopNotification" -> {
+                        DesktopNotifications.show(
+                            app,
+                            call.argument<String>("id") ?: "",
+                            call.argument<String>("appName") ?: "",
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("text") ?: "",
+                        )
+                        result.success(null)
+                    }
+                    "cancelDesktopNotification" -> {
+                        DesktopNotifications.cancel(
+                            app,
+                            call.argument<String>("id") ?: "",
+                        )
+                        result.success(null)
+                    }
+                    "dismissPhoneNotification" -> {
+                        val id = call.argument<String>("id") ?: ""
+                        result.success(
+                            NotificationSyncService.instance?.dismiss(id) ?: false,
+                        )
+                    }
+                    "lockStatus" -> {
+                        result.success(PhoneLock.status(app))
+                    }
+                    "openLockAdminSettings" -> {
+                        PhoneLock.openAdminSettings(app)
+                        result.success(null)
+                    }
+                    "lockPhone" -> {
+                        result.success(PhoneLock.lockNow(app))
+                    }
+                    "connectivityReport" -> {
+                        ConnectivityReport.startWatching(app)
+                        result.success(ConnectivityReport.report(app))
+                    }
+                    "requestPhoneStatePermission" -> {
+                        val activity = MainActivity.instance
+                        if (activity == null) {
+                            result.success(false)
+                        } else {
+                            activity.requestPermissions(
+                                arrayOf(Manifest.permission.READ_PHONE_STATE),
+                                MainActivity.REQUEST_PHONE_STATE,
+                            )
+                            result.success(true)
+                        }
+                    }
+                    "sftpRoots" -> {
+                        result.success(
+                            mapOf(
+                                "volumes" to SftpRoots.volumes(app),
+                                "custom" to SftpRoots.custom(app),
+                            ),
+                        )
+                    }
+                    "pickSftpRoot" -> {
+                        val activity = MainActivity.instance
+                        if (activity == null) {
+                            result.success(null)
+                        } else {
+                            pendingSftpRootResult = result
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                                .addFlags(
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                                )
+                            try {
+                                @Suppress("DEPRECATION")
+                                activity.startActivityForResult(
+                                    intent,
+                                    MainActivity.REQUEST_SFTP_ROOT,
+                                )
+                            } catch (e: Exception) {
+                                pendingSftpRootResult = null
+                                result.success(null)
+                            }
+                        }
+                    }
+                    "removeSftpRoot" -> {
+                        SftpRoots.remove(app, call.argument<String>("uri") ?: "")
+                        result.success(null)
+                    }
+                    "capturePhoto" -> {
+                        PhotoCapture.start(app) { path ->
+                            android.os.Handler(android.os.Looper.getMainLooper())
+                                .post { result.success(path) }
+                        }
+                    }
+                    "remoteInput" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val body = call.argument<Map<String, Any?>>("body")
+                            ?: emptyMap()
+                        result.success(
+                            InputReceiverService.instance?.apply(body) ?: false,
+                        )
+                    }
+                    "accessibilityStatus" -> {
+                        result.success(
+                            mapOf(
+                                "enabled" to InputReceiverService.isEnabled(app),
+                                "running" to (InputReceiverService.instance != null),
+                            ),
+                        )
+                    }
+                    "openAccessibilitySettings" -> {
+                        InputReceiverService.openSettings(app)
+                        result.success(null)
+                    }
+                    "currentSsid" -> {
+                        result.success(
+                            mapOf(
+                                "ssid" to TrustedNetwork.currentSsid(app),
+                                "hasLocationPermission" to
+                                    TrustedNetwork.hasLocationPermission(app),
+                            ),
+                        )
+                    }
+                    "requestLocationPermission" -> {
+                        val activity = MainActivity.instance
+                        if (activity == null) {
+                            result.success(false)
+                        } else {
+                            activity.requestPermissions(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                                MainActivity.REQUEST_LOCATION,
+                            )
+                            result.success(true)
+                        }
+                    }
+                    "bluetoothStatus" -> {
+                        result.success(BluetoothBackend.status(app))
+                    }
+                    "bluetoothStart" -> {
+                        result.success(
+                            BluetoothBackend.start(
+                                app,
+                                call.argument<String>("identity") ?: "",
+                            ),
+                        )
+                    }
+                    "bluetoothConnectBonded" -> {
+                        result.success(
+                            BluetoothBackend.connectBonded(
+                                app,
+                                call.argument<String>("identity") ?: "",
+                            ),
+                        )
+                    }
+                    "bluetoothStop" -> {
+                        BluetoothBackend.stop()
+                        result.success(null)
+                    }
+                    "requestBluetoothPermission" -> {
+                        val activity = MainActivity.instance
+                        if (activity == null ||
+                            Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                        ) {
+                            result.success(false)
+                        } else {
+                            activity.requestPermissions(
+                                arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+                                MainActivity.REQUEST_BLUETOOTH,
+                            )
+                            result.success(true)
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -494,6 +737,125 @@ object NativeBridge {
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
+        }
+    }
+    /// Launchable installed apps for the notification filter
+    /// list: label plus package, deduplicated by package and
+    /// sorted by label. Our own app is left out.
+    private fun launcherApps(context: Context): List<Map<String, String>> {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val seen = HashMap<String, String>()
+        try {
+            val resolved = context.packageManager.queryIntentActivities(intent, 0)
+            for (info in resolved) {
+                val pkg = info.activityInfo.packageName
+                if (pkg == context.packageName) continue
+                if (!seen.containsKey(pkg)) {
+                    seen[pkg] = info.loadLabel(context.packageManager).toString()
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return seen.entries
+            .map { mapOf("package" to it.key, "label" to it.value) }
+            .sortedBy { it["label"]?.lowercase() }
+    }
+
+    /// Content shared into this app from the Android share
+    /// sheet. Files are copied into the app cache at once (the
+    /// URI grants do not outlive the intent), then the share is
+    /// handed to Dart, which asks for a target device. Runs on
+    /// a background thread: a shared video can be large.
+    fun handleShareIntent(context: Context, intent: Intent?) {
+        if (intent == null) return
+        if (intent.action != Intent.ACTION_SEND &&
+            intent.action != Intent.ACTION_SEND_MULTIPLE
+        ) {
+            return
+        }
+        val app = context.applicationContext
+        Thread {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            val uris = ArrayList<Uri>()
+            @Suppress("DEPRECATION")
+            val single = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            if (single != null) uris.add(single)
+            @Suppress("DEPRECATION")
+            val multiple =
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+            if (multiple != null) uris.addAll(multiple)
+            val clip = intent.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i).uri?.let { uris.add(it) }
+                }
+            }
+            val files = ArrayList<Map<String, Any>>()
+            if (uris.isNotEmpty()) {
+                val dir = java.io.File(
+                    app.cacheDir,
+                    "shared/${System.currentTimeMillis()}",
+                )
+                dir.mkdirs()
+                val usedNames = HashSet<String>()
+                for (uri in uris.distinct()) {
+                    val staged = stageSharedFile(app, uri, dir, usedNames)
+                    if (staged != null) files.add(staged)
+                }
+            }
+            if (files.isEmpty() && text.isNullOrEmpty()) return@Thread
+            val share = HashMap<String, Any?>()
+            if (!text.isNullOrEmpty()) share["text"] = text
+            if (files.isNotEmpty()) share["files"] = files
+            emit("shareIntent", share)
+        }.start()
+    }
+
+    private fun stageSharedFile(
+        context: Context,
+        uri: Uri,
+        dir: java.io.File,
+        usedNames: MutableSet<String>,
+    ): Map<String, Any>? {
+        return try {
+            var name = "shared-file"
+            context.contentResolver.query(uri, null, null, null, null)
+                ?.use { cursor ->
+                    val index = cursor.getColumnIndex(
+                        android.provider.OpenableColumns.DISPLAY_NAME,
+                    )
+                    if (index >= 0 && cursor.moveToFirst()) {
+                        cursor.getString(index)?.let { name = it }
+                    }
+                }
+            name = name.substringAfterLast('/').substringAfterLast('\\')
+                .trim().ifEmpty { "shared-file" }
+            var candidate = name
+            var counter = 1
+            while (!usedNames.add(candidate)) {
+                val dot = name.lastIndexOf('.')
+                candidate = if (dot > 0) {
+                    "${name.substring(0, dot)} ($counter)${name.substring(dot)}"
+                } else {
+                    "$name ($counter)"
+                }
+                counter++
+            }
+            val file = java.io.File(dir, candidate)
+            val input = context.contentResolver.openInputStream(uri)
+                ?: return null
+            input.use { stream ->
+                file.outputStream().use { out -> stream.copyTo(out) }
+            }
+            mapOf(
+                "path" to file.absolutePath,
+                "name" to candidate,
+                "size" to file.length(),
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 }

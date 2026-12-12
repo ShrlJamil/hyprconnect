@@ -298,7 +298,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pluginNotificationDesc =>
-      'Show desktop notifications on this phone.';
+      'Show this phone\'s notifications on the desktop.';
 
   @override
   String get pluginPresenter => 'Presentation remote';
@@ -726,4 +726,242 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notificationAccessOpen => 'Open';
+
+  @override
+  String get shareTitle => 'Send to device';
+
+  @override
+  String get shareChooseDevice => 'Choose where this goes.';
+
+  @override
+  String get shareNoDevice =>
+      'No paired device is connected right now. Connect a desktop first, then share again.';
+
+  @override
+  String shareSent(String device) {
+    return 'Sent to $device';
+  }
+
+  @override
+  String shareFailed(String device) {
+    return 'Could not send to $device';
+  }
+
+  @override
+  String shareFilesCount(int count) {
+    return '$count file(s)';
+  }
+
+  @override
+  String get notifFilterTitle => 'Notification filter';
+
+  @override
+  String get notifFilterTileBody =>
+      'Choose which apps may show notifications on your desktop';
+
+  @override
+  String get notifFilterBody =>
+      'This filter applies to every paired desktop. Pick a mode, then switch apps on or off below.';
+
+  @override
+  String get notifFilterAll => 'All apps';
+
+  @override
+  String get notifFilterBlock => 'Block selected apps';
+
+  @override
+  String get notifFilterAllow => 'Only selected apps';
+
+  @override
+  String get notifFilterSearch => 'Search apps';
+
+  @override
+  String get notifFilterEmpty =>
+      'No apps found yet. Apps appear here once installed or once they send a notification.';
+
+  @override
+  String get pluginReceiveNotifications => 'Receive notifications';
+
+  @override
+  String get pluginReceiveNotificationsDesc =>
+      'Show desktop notifications on this phone.';
+
+  @override
+  String get pluginFindThisDevice => 'Find this device';
+
+  @override
+  String get pluginFindThisDeviceDesc => 'Ring the desktop from this phone.';
+
+  @override
+  String get pluginFindThisDeviceTile => 'Ring Desktop';
+
+  @override
+  String get pluginLockDevice => 'Lock device';
+
+  @override
+  String get pluginLockDeviceDesc =>
+      'Lock the desktop from this phone, and let the desktop lock this phone.';
+
+  @override
+  String get pluginLockDeviceTile => 'Lock Desktop';
+
+  @override
+  String get pluginConnectivityReport => 'Connectivity report';
+
+  @override
+  String get pluginConnectivityReportDesc =>
+      'Share cellular signal strength and network type with the desktop.';
+
+  @override
+  String get ringDesktopSent => 'Ringing the desktop.';
+
+  @override
+  String get lockDesktopSent => 'Lock requested on the desktop.';
+
+  @override
+  String get lockAdminTitle => 'Allow the desktop to lock this phone';
+
+  @override
+  String get lockAdminGranted =>
+      'Device admin is on. The desktop can lock this phone.';
+
+  @override
+  String get lockAdminMissing =>
+      'Needs device admin, granted on the system page. Only locking is allowed.';
+
+  @override
+  String get lockAdminButton => 'Open device admin settings';
+
+  @override
+  String get connectivityPermTitle => 'Phone state permission';
+
+  @override
+  String get connectivityPermGranted =>
+      'Granted. Signal and network type are shared.';
+
+  @override
+  String get connectivityPermMissing =>
+      'Needed to read cellular signal strength and network type.';
+
+  @override
+  String get connectivityPermButton => 'Grant permission';
+
+  @override
+  String get sftpRootsTitle => 'Shared folders';
+
+  @override
+  String get sftpRootsHint =>
+      'Internal storage and the SD card are shared automatically. Add a folder to share it as its own root on the desktop.';
+
+  @override
+  String get sftpAddFolder => 'Add folder';
+
+  @override
+  String get sftpRemoveFolder => 'Remove';
+
+  @override
+  String get pluginPhoto => 'Photo';
+
+  @override
+  String get pluginPhotoDesc =>
+      'Let the desktop open this phone\'s camera and receive the photo.';
+
+  @override
+  String get pluginPhotoTile => 'Take Photo';
+
+  @override
+  String get pluginShareInput => 'Share input devices';
+
+  @override
+  String get pluginShareInputDesc =>
+      'Let the desktop control this phone with its keyboard and mouse.';
+
+  @override
+  String get pluginShareInputTile => 'Desktop Input';
+
+  @override
+  String get photoSent => 'Photo sent.';
+
+  @override
+  String get photoFailed => 'Photo was not sent.';
+
+  @override
+  String get accessibilityTitle => 'Input receiver (accessibility)';
+
+  @override
+  String get accessibilityGranted =>
+      'Enabled. A paired desktop can control this phone.';
+
+  @override
+  String get accessibilityMissing =>
+      'Needed before a desktop can control this phone. Enable HyprConnect under Accessibility.';
+
+  @override
+  String get accessibilityButton => 'Open accessibility settings';
+
+  @override
+  String get batch3Title => 'Networks and Bluetooth';
+
+  @override
+  String get batch3Body => 'Trusted networks and the Bluetooth transport';
+
+  @override
+  String get trustedNetworksTitle => 'Trusted networks';
+
+  @override
+  String get trustedNetworksBody =>
+      'Only connect and advertise on the Wi-Fi networks listed here. On any other network this phone stays silent to paired devices.';
+
+  @override
+  String get trustedNetworksToggle => 'Only use trusted networks';
+
+  @override
+  String trustedCurrentSsid(String ssid) {
+    return 'Current network: $ssid';
+  }
+
+  @override
+  String get trustedSsidUnknown => 'Current network: unknown';
+
+  @override
+  String get trustedAddCurrent => 'Trust current network';
+
+  @override
+  String get trustedAddManual => 'Add network by name';
+
+  @override
+  String get trustedSsidHint => 'Wi-Fi name (SSID)';
+
+  @override
+  String get trustedLocationMissing =>
+      'Android only reveals the Wi-Fi name with location permission. Without it the current network reads as unknown and stays blocked while trusted networks are on.';
+
+  @override
+  String get trustedLocationButton => 'Grant location permission';
+
+  @override
+  String get bluetoothTitle => 'Bluetooth';
+
+  @override
+  String get bluetoothBody =>
+      'KDE Connect Bluetooth transport (RFCOMM). Identity exchange works; plugin traffic still needs Wi-Fi for now.';
+
+  @override
+  String get bluetoothToggle => 'Bluetooth transport';
+
+  @override
+  String bluetoothState(String state) {
+    return 'State: $state';
+  }
+
+  @override
+  String bluetoothBonded(String devices) {
+    return 'Bonded devices: $devices';
+  }
+
+  @override
+  String get bluetoothConnectBonded => 'Connect to bonded device';
+
+  @override
+  String get bluetoothPermissionButton => 'Grant Bluetooth permission';
 }

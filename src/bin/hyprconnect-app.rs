@@ -92,6 +92,9 @@ struct AppState {
     presenter_monitor: RefCell<Option<String>>,
     view: RefCell<DetailView>,
     plugins: RefCell<std::collections::HashMap<String, bool>>,
+    /// Batch 3 daemon settings (trusted networks, Bluetooth)
+    /// as last reported by the settings control command.
+    batch3: RefCell<Value>,
     self_info: RefCell<(String, String)>,
     commands: RefCell<serde_json::Map<String, Value>>,
     panel: RefCell<Panel>,
@@ -238,6 +241,7 @@ fn build_ui(app: &adw::Application) {
         presenter_monitor: RefCell::new(None),
         view: RefCell::new(DetailView::Device),
         plugins: RefCell::new(std::collections::HashMap::new()),
+        batch3: RefCell::new(Value::Null),
         self_info: RefCell::new((String::new(), String::new())),
         commands: RefCell::new(serde_json::Map::new()),
         panel: RefCell::new(Panel::Empty),
@@ -465,6 +469,9 @@ fn refresh(state: Rc<AppState>) {
             }
             *state.presenter_monitor.borrow_mut() =
                 s["presenterMonitor"].as_str().map(|x| x.to_string());
+            if !s["batch3"].is_null() {
+                *state.batch3.borrow_mut() = s["batch3"].clone();
+            }
         }
         let Ok(resp) = devices else { return };
         {
@@ -1085,6 +1092,20 @@ fn build_device_list(state: &Rc<AppState>, dev: &Value) -> GtkBox {
         find.connect_activated(move |_| send_command("ring", &id2));
     }
     actions.add(&find);
+    let lock = adw::ActionRow::new();
+    lock.set_title("Lock phone");
+    if let Some(locked) = dev["remoteLocked"].as_bool() {
+        lock.set_subtitle(if locked { "Phone is locked" } else { "Phone is unlocked" });
+    }
+    lock.add_prefix(&Image::from_icon_name("changes-prevent-symbolic"));
+    lock.set_activatable(true);
+    {
+        let id2 = id.clone();
+        lock.connect_activated(move |_| {
+            send_request(json!({"cmd": "lock_phone", "deviceId": id2, "locked": true}));
+        });
+    }
+    actions.add(&lock);
     let clip = adw::ActionRow::new();
     clip.set_title("Send clipboard");
     clip.add_prefix(&Image::from_icon_name("edit-copy-symbolic"));
@@ -1127,6 +1148,16 @@ fn build_device_list(state: &Rc<AppState>, dev: &Value) -> GtkBox {
         });
     }
     actions.add(&share);
+    let photo = adw::ActionRow::new();
+    photo.set_title("Take photo");
+    photo.set_subtitle("Opens the phone camera; the photo lands in Pictures");
+    photo.add_prefix(&Image::from_icon_name("camera-photo-symbolic"));
+    photo.set_activatable(true);
+    {
+        let id2 = id.clone();
+        photo.connect_activated(move |_| send_command("photo", &id2));
+    }
+    actions.add(&photo);
     let browse = adw::ActionRow::new();
     browse.set_title("Browse this device");
     browse.add_prefix(&Image::from_icon_name("folder-remote-symbolic"));
@@ -1188,6 +1219,83 @@ fn build_device_list(state: &Rc<AppState>, dev: &Value) -> GtkBox {
     actions.add(&browse);
     box_.append(&actions);
 
+    // Phone volume: the phone's own streams, published as
+    // kdeconnect.systemvolume sinks.
+    if let Some(sinks) = dev["phoneSinks"].as_array() {
+        if !sinks.is_empty() {
+            let group = adw::PreferencesGroup::new();
+            group.set_title("Phone volume");
+            for sink in sinks {
+                let name = sink["name"].as_str().unwrap_or("").to_string();
+                if name.is_empty() {
+                    continue;
+                }
+                let label = sink["description"].as_str().unwrap_or(&name).to_string();
+                let volume = sink["volume"].as_i64().unwrap_or(0);
+                let max_volume = sink["maxVolume"].as_i64().unwrap_or(100).max(1);
+                let muted = sink["muted"].as_bool().unwrap_or(false);
+                let row = adw::ActionRow::new();
+                row.set_title(&label);
+                row.add_prefix(&Image::from_icon_name(if muted || volume == 0 {
+                    "audio-volume-muted-symbolic"
+                } else {
+                    "audio-volume-high-symbolic"
+                }));
+                let scale = gtk4::Scale::with_range(
+                    gtk4::Orientation::Horizontal,
+                    0.0,
+                    max_volume as f64,
+                    1.0,
+                );
+                scale.set_value(volume as f64);
+                scale.set_draw_value(false);
+                scale.set_size_request(140, -1);
+                scale.set_valign(gtk4::Align::Center);
+                {
+                    let id2 = id.clone();
+                    let name2 = name.clone();
+                    let last = std::rc::Rc::new(std::cell::Cell::new(volume));
+                    scale.connect_value_changed(move |sc| {
+                        let v = sc.value().round() as i64;
+                        if v != last.get() {
+                            last.set(v);
+                            send_request(json!({
+                                "cmd": "phone_sink",
+                                "deviceId": id2,
+                                "name": name2,
+                                "volume": v,
+                            }));
+                        }
+                    });
+                }
+                row.add_suffix(&scale);
+                let mute_btn = Button::from_icon_name(if muted {
+                    "audio-volume-muted-symbolic"
+                } else {
+                    "audio-volume-high-symbolic"
+                });
+                mute_btn.add_css_class("flat");
+                mute_btn.set_valign(gtk4::Align::Center);
+                mute_btn.set_tooltip_text(Some(if muted { "Unmute" } else { "Mute" }));
+                {
+                    let id2 = id.clone();
+                    let name2 = name.clone();
+                    mute_btn.connect_clicked(move |_| {
+                        send_request(json!({
+                            "cmd": "phone_sink",
+                            "deviceId": id2,
+                            "name": name2,
+                            "muted": !muted,
+                        }));
+                    });
+                }
+                row.add_suffix(&mute_btn);
+                group.add(&row);
+            }
+            box_.append(&group);
+        }
+    }
+
     // Information.
     let info = adw::PreferencesGroup::new();
     info.set_title("Information");
@@ -1200,6 +1308,25 @@ fn build_device_list(state: &Rc<AppState>, dev: &Value) -> GtkBox {
         ));
         row.add_prefix(&Image::from_icon_name(&battery_icon(level, battery_charging)));
         info.add(&row);
+    }
+    if let Some(report) = dev["connectivity"].as_object() {
+        // signalStrengths: subscription id -> {networkType,
+        // signalStrength 0..4}, the KDE connectivity_report shape.
+        let mut parts: Vec<String> = Vec::new();
+        for (_sub, entry) in report.iter() {
+            let network = entry["networkType"].as_str().unwrap_or("");
+            let strength = entry["signalStrength"].as_i64().unwrap_or(-1);
+            if !network.is_empty() || strength >= 0 {
+                parts.push(format!("{} ({}/4)", network, strength));
+            }
+        }
+        if !parts.is_empty() {
+            parts.sort();
+            let row = adw::ActionRow::new();
+            row.set_title(&format!("Cellular: {}", parts.join(", ")));
+            row.add_prefix(&Image::from_icon_name("network-cellular-symbolic"));
+            info.add(&row);
+        }
     }
     let conn = adw::ActionRow::new();
     let host = dev["host"].as_str().unwrap_or("");
@@ -1550,10 +1677,21 @@ fn engage_remote_lock(state: &Rc<AppState>) {
         .unwrap_or(false);
     if !ok {
         eprintln!("remote input: lock request failed");
+        return;
+    }
+    // Tell the phone this desktop is sharing its input devices;
+    // the phone answers with its acceptance state and then
+    // applies the mousepad packets through its accessibility
+    // service (which the user must have enabled there).
+    if let Some(id) = state.selected.borrow().clone() {
+        send_request(json!({"cmd": "share_input", "deviceId": id, "enabled": true}));
     }
 }
 
 fn release_remote_lock(state: &Rc<AppState>) {
+    if let Some(id) = state.selected.borrow().clone() {
+        send_request(json!({"cmd": "share_input", "deviceId": id, "enabled": false}));
+    }
     if let Ok(mut b) = state.plock.try_borrow_mut() {
         if let Some(sess) = b.as_mut() {
             sess.unlock();
@@ -1695,6 +1833,13 @@ fn build_remote_input_panel(state: &Rc<AppState>, dev: &Value) -> GtkBox {
     pad.add_controller(gesture);
 
     box_.append(&pad);
+    let note = Label::new(Some(
+        "The phone applies this input through its accessibility service.          Enable HyprConnect under Accessibility on the phone first;          secure windows (lock screen, some banking apps) ignore it.",
+    ));
+    note.add_css_class("dim-label");
+    note.set_wrap(true);
+    note.set_halign(gtk4::Align::Start);
+    box_.append(&note);
     box_
 }
 
@@ -1710,6 +1855,12 @@ const PLUGIN_META: &[(&str, &str, &str, &str)] = &[
     ("runcommand", "utilities-terminal-symbolic", "Run commands", "Run predefined commands from the phone"),
     ("battery", "battery-level-100-symbolic", "Battery status", "Show the phone battery level in the header"),
     ("findmyphone", "alarm-symbolic", "Find my phone", "Ring the phone from this desktop"),
+    ("receivenotifications", "preferences-system-notifications-symbolic", "Send notifications", "This desktop's notifications on the phone"),
+    ("findthisdevice", "alarm-symbolic", "Find this device", "Ring this desktop from the phone"),
+    ("lockdevice", "changes-prevent-symbolic", "Lock device", "Lock this desktop from the phone, and the phone from here"),
+    ("connectivityreport", "network-cellular-symbolic", "Connectivity report", "Phone cellular signal and network type"),
+    ("photo", "camera-photo-symbolic", "Photo", "Take a photo on the phone and receive it here"),
+    ("shareinputdevices", "input-keyboard-symbolic", "Share input devices", "Control the phone with this keyboard and mouse"),
 ];
 
 fn build_plugins_view(state: &Rc<AppState>, _dev: &Value) {
@@ -1751,6 +1902,85 @@ fn build_plugins_view(state: &Rc<AppState>, _dev: &Value) {
         }
     }
     state.detail.append(&group);
+    state.detail.append(&networks_group(state));
+}
+
+/// Trusted networks and the Bluetooth transport: daemon-wide
+/// settings, shown under the plugin list because they gate every
+/// plugin at once. Both default off in the daemon.
+fn networks_group(state: &Rc<AppState>) -> adw::PreferencesGroup {
+    let batch3 = state.batch3.borrow().clone();
+    let trusted_on = batch3["trustedNetworksEnabled"].as_bool().unwrap_or(false);
+    let ssids: Vec<String> = batch3["trustedSsids"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    let current = batch3["currentSsid"].as_str().unwrap_or("unknown");
+    let allowed = batch3["networkAllowed"].as_bool().unwrap_or(true);
+    let group = adw::PreferencesGroup::builder()
+        .title("Networks and Bluetooth")
+        .description("Trusted networks keep this desktop silent on Wi-Fi networks you did not list. Bluetooth is the KDE Connect RFCOMM transport; identity exchange works, plugin traffic still needs Wi-Fi for now.")
+        .build();
+    let trusted_row = adw::SwitchRow::builder()
+        .title("Only use trusted networks")
+        .subtitle(format!(
+            "Current network: {}{}",
+            current,
+            if trusted_on && !allowed { " (not trusted)" } else { "" }
+        ))
+        .build();
+    trusted_row.add_prefix(&Image::from_icon_name("network-wireless-symbolic"));
+    trusted_row.set_active(trusted_on);
+    {
+        let st = state.clone();
+        trusted_row.connect_active_notify(move |r| {
+            let want = r.is_active();
+            let mut b = st.batch3.borrow_mut();
+            b["trustedNetworksEnabled"] = json!(want);
+            let list = b["trustedSsids"].clone();
+            drop(b);
+            send_request(json!({"cmd": "set_trusted_networks", "enabled": want, "ssids": list}));
+        });
+    }
+    group.add(&trusted_row);
+    let ssid_row = adw::EntryRow::builder()
+        .title("Trusted SSIDs, separated by commas")
+        .show_apply_button(true)
+        .build();
+    ssid_row.set_text(&ssids.join(", "));
+    {
+        let st = state.clone();
+        ssid_row.connect_apply(move |r| {
+            let list: Vec<String> = r
+                .text()
+                .split(',')
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty())
+                .collect();
+            let mut b = st.batch3.borrow_mut();
+            b["trustedSsids"] = json!(list);
+            let enabled = b["trustedNetworksEnabled"].as_bool().unwrap_or(false);
+            drop(b);
+            send_request(json!({"cmd": "set_trusted_networks", "enabled": enabled, "ssids": list}));
+        });
+    }
+    group.add(&ssid_row);
+    let bt_row = adw::SwitchRow::builder()
+        .title("Bluetooth transport")
+        .subtitle("Off by default. Turning it off again takes effect on daemon restart.")
+        .build();
+    bt_row.add_prefix(&Image::from_icon_name("bluetooth-symbolic"));
+    bt_row.set_active(batch3["bluetoothEnabled"].as_bool().unwrap_or(false));
+    {
+        let st = state.clone();
+        bt_row.connect_active_notify(move |r| {
+            let want = r.is_active();
+            st.batch3.borrow_mut()["bluetoothEnabled"] = json!(want);
+            send_request(json!({"cmd": "set_bluetooth", "enabled": want}));
+        });
+    }
+    group.add(&bt_row);
+    group
 }
 
 fn monitor_combo_row(state: &Rc<AppState>) -> adw::ComboRow {

@@ -294,7 +294,8 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginNotification => 'Notifikasi';
 
   @override
-  String get pluginNotificationDesc => 'Tampilkan notifikasi desktop di HP.';
+  String get pluginNotificationDesc =>
+      'Tampilkan notifikasi HP ini di desktop.';
 
   @override
   String get pluginPresenter => 'Presentation remote';
@@ -722,4 +723,242 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get notificationAccessOpen => 'Buka';
+
+  @override
+  String get shareTitle => 'Kirim ke perangkat';
+
+  @override
+  String get shareChooseDevice => 'Pilih tujuannya.';
+
+  @override
+  String get shareNoDevice =>
+      'Tidak ada perangkat terhubung saat ini. Hubungkan desktop dulu, lalu bagikan lagi.';
+
+  @override
+  String shareSent(String device) {
+    return 'Terkirim ke $device';
+  }
+
+  @override
+  String shareFailed(String device) {
+    return 'Gagal mengirim ke $device';
+  }
+
+  @override
+  String shareFilesCount(int count) {
+    return '$count berkas';
+  }
+
+  @override
+  String get notifFilterTitle => 'Filter notifikasi';
+
+  @override
+  String get notifFilterTileBody =>
+      'Pilih aplikasi yang boleh menampilkan notifikasi di desktopmu';
+
+  @override
+  String get notifFilterBody =>
+      'Filter ini berlaku untuk semua desktop yang terhubung. Pilih mode, lalu nyalakan atau matikan aplikasi di bawah.';
+
+  @override
+  String get notifFilterAll => 'Semua aplikasi';
+
+  @override
+  String get notifFilterBlock => 'Blokir aplikasi terpilih';
+
+  @override
+  String get notifFilterAllow => 'Hanya aplikasi terpilih';
+
+  @override
+  String get notifFilterSearch => 'Cari aplikasi';
+
+  @override
+  String get notifFilterEmpty =>
+      'Belum ada aplikasi. Aplikasi muncul di sini setelah terpasang atau setelah mengirim notifikasi.';
+
+  @override
+  String get pluginReceiveNotifications => 'Terima notifikasi';
+
+  @override
+  String get pluginReceiveNotificationsDesc =>
+      'Tampilkan notifikasi desktop di HP ini.';
+
+  @override
+  String get pluginFindThisDevice => 'Cari perangkat ini';
+
+  @override
+  String get pluginFindThisDeviceDesc => 'Bunyikan desktop dari HP ini.';
+
+  @override
+  String get pluginFindThisDeviceTile => 'Bunyikan Desktop';
+
+  @override
+  String get pluginLockDevice => 'Kunci perangkat';
+
+  @override
+  String get pluginLockDeviceDesc =>
+      'Kunci desktop dari HP ini, dan izinkan desktop mengunci HP ini.';
+
+  @override
+  String get pluginLockDeviceTile => 'Kunci Desktop';
+
+  @override
+  String get pluginConnectivityReport => 'Laporan konektivitas';
+
+  @override
+  String get pluginConnectivityReportDesc =>
+      'Bagikan kekuatan sinyal seluler dan jenis jaringan ke desktop.';
+
+  @override
+  String get ringDesktopSent => 'Membunyikan desktop.';
+
+  @override
+  String get lockDesktopSent => 'Permintaan kunci dikirim ke desktop.';
+
+  @override
+  String get lockAdminTitle => 'Izinkan desktop mengunci HP ini';
+
+  @override
+  String get lockAdminGranted =>
+      'Admin perangkat aktif. Desktop bisa mengunci HP ini.';
+
+  @override
+  String get lockAdminMissing =>
+      'Perlu admin perangkat, diberikan di halaman sistem. Hanya mengunci yang diizinkan.';
+
+  @override
+  String get lockAdminButton => 'Buka pengaturan admin perangkat';
+
+  @override
+  String get connectivityPermTitle => 'Izin status telepon';
+
+  @override
+  String get connectivityPermGranted =>
+      'Diberikan. Sinyal dan jenis jaringan dibagikan.';
+
+  @override
+  String get connectivityPermMissing =>
+      'Diperlukan untuk membaca kekuatan sinyal seluler dan jenis jaringan.';
+
+  @override
+  String get connectivityPermButton => 'Berikan izin';
+
+  @override
+  String get sftpRootsTitle => 'Folder bersama';
+
+  @override
+  String get sftpRootsHint =>
+      'Penyimpanan internal dan kartu SD dibagikan otomatis. Tambahkan folder untuk membagikannya sebagai root tersendiri di desktop.';
+
+  @override
+  String get sftpAddFolder => 'Tambah folder';
+
+  @override
+  String get sftpRemoveFolder => 'Hapus';
+
+  @override
+  String get pluginPhoto => 'Foto';
+
+  @override
+  String get pluginPhotoDesc =>
+      'Izinkan desktop membuka kamera HP ini dan menerima fotonya.';
+
+  @override
+  String get pluginPhotoTile => 'Ambil Foto';
+
+  @override
+  String get pluginShareInput => 'Berbagi perangkat masukan';
+
+  @override
+  String get pluginShareInputDesc =>
+      'Izinkan desktop mengendalikan HP ini dengan keyboard dan mouse-nya.';
+
+  @override
+  String get pluginShareInputTile => 'Masukan Desktop';
+
+  @override
+  String get photoSent => 'Foto terkirim.';
+
+  @override
+  String get photoFailed => 'Foto tidak terkirim.';
+
+  @override
+  String get accessibilityTitle => 'Penerima masukan (aksesibilitas)';
+
+  @override
+  String get accessibilityGranted =>
+      'Aktif. Desktop yang terhubung bisa mengendalikan HP ini.';
+
+  @override
+  String get accessibilityMissing =>
+      'Diperlukan sebelum desktop bisa mengendalikan HP ini. Aktifkan HyprConnect di Aksesibilitas.';
+
+  @override
+  String get accessibilityButton => 'Buka pengaturan aksesibilitas';
+
+  @override
+  String get batch3Title => 'Jaringan dan Bluetooth';
+
+  @override
+  String get batch3Body => 'Jaringan terpercaya dan transport Bluetooth';
+
+  @override
+  String get trustedNetworksTitle => 'Jaringan terpercaya';
+
+  @override
+  String get trustedNetworksBody =>
+      'Hanya terhubung dan mengumumkan diri di jaringan Wi-Fi yang terdaftar di sini. Di jaringan lain HP ini diam terhadap perangkat yang terhubung.';
+
+  @override
+  String get trustedNetworksToggle => 'Hanya pakai jaringan terpercaya';
+
+  @override
+  String trustedCurrentSsid(String ssid) {
+    return 'Jaringan saat ini: $ssid';
+  }
+
+  @override
+  String get trustedSsidUnknown => 'Jaringan saat ini: tidak diketahui';
+
+  @override
+  String get trustedAddCurrent => 'Percayai jaringan saat ini';
+
+  @override
+  String get trustedAddManual => 'Tambah jaringan dengan nama';
+
+  @override
+  String get trustedSsidHint => 'Nama Wi-Fi (SSID)';
+
+  @override
+  String get trustedLocationMissing =>
+      'Android hanya menunjukkan nama Wi-Fi dengan izin lokasi. Tanpa izin itu jaringan saat ini terbaca tidak diketahui dan tetap terblokir selama jaringan terpercaya aktif.';
+
+  @override
+  String get trustedLocationButton => 'Berikan izin lokasi';
+
+  @override
+  String get bluetoothTitle => 'Bluetooth';
+
+  @override
+  String get bluetoothBody =>
+      'Transport Bluetooth KDE Connect (RFCOMM). Pertukaran identitas berjalan; lalu lintas plugin untuk sekarang masih perlu Wi-Fi.';
+
+  @override
+  String get bluetoothToggle => 'Transport Bluetooth';
+
+  @override
+  String bluetoothState(String state) {
+    return 'Status: $state';
+  }
+
+  @override
+  String bluetoothBonded(String devices) {
+    return 'Perangkat terikat: $devices';
+  }
+
+  @override
+  String get bluetoothConnectBonded => 'Hubungkan ke perangkat terikat';
+
+  @override
+  String get bluetoothPermissionButton => 'Berikan izin Bluetooth';
 }

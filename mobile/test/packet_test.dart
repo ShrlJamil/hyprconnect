@@ -89,5 +89,34 @@ void main() {
       'findmyphone',
     );
     expect(pluginForPacketType('kdeconnect.systemvolume'), 'systemvolume');
+    // Batch 2, direction-aware: a notification arriving here
+    // is a desktop notification to show; one leaving is this
+    // phone's own. The request packet mirrors that.
+    expect(
+      pluginForPacketType('kdeconnect.notification'),
+      'receivenotifications',
+    );
+    expect(
+      pluginForPacketType('kdeconnect.notification', incoming: false),
+      'notification',
+    );
+    expect(
+      pluginForPacketType('kdeconnect.notification.request'),
+      'notification',
+    );
+    expect(
+      pluginForPacketType('kdeconnect.notification.request', incoming: false),
+      'receivenotifications',
+    );
+    expect(
+      pluginForPacketType('kdeconnect.systemvolume.request'),
+      'systemvolume',
+    );
+    expect(pluginForPacketType('kdeconnect.lock'), 'lockdevice');
+    expect(pluginForPacketType('kdeconnect.lock.request'), 'lockdevice');
+    expect(
+      pluginForPacketType('kdeconnect.connectivity_report', incoming: false),
+      'connectivityreport',
+    );
   });
 }

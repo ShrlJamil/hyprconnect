@@ -89,8 +89,14 @@ void main() {
       'battery',
       'findmyphone',
       'runcommand',
+      'receivenotifications',
+      'findthisdevice',
+      'lockdevice',
+      'connectivityreport',
+      'photo',
+      'shareinputdevices',
     ]);
-    // The six device-page tiles each map to exactly one plugin.
+    // The ten device-page tiles each map to exactly one plugin.
     expect(deviceTiles.map((t) => t.pluginId).toList(), [
       'share',
       'clipboard',
@@ -98,6 +104,10 @@ void main() {
       'mpris',
       'remoteinput',
       'runcommand',
+      'findthisdevice',
+      'lockdevice',
+      'photo',
+      'shareinputdevices',
     ]);
   });
 }

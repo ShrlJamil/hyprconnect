@@ -23,6 +23,20 @@ class Capabilities {
     'kdeconnect.runcommand',
     'kdeconnect.mousepad.request',
     'kdeconnect.presenter',
+    // Batch 2: desktop notifications for this phone, requests
+    // for this phone's volume sinks, and lock requests/state.
+    'kdeconnect.notification',
+    'kdeconnect.systemvolume.request',
+    'kdeconnect.lock',
+    'kdeconnect.lock.request',
+    // Batch 3: the desktop asks for a photo, asks this phone to
+    // accept its keyboard and mouse (the input itself rides
+    // kdeconnect.mousepad.request, already listed), and reports
+    // its shared-input and keyboard state.
+    'kdeconnect.photo',
+    'kdeconnect.shareinputdevices',
+    'kdeconnect.shareinputdevices.request',
+    'kdeconnect.mousepad.keyboardstate',
   ];
 
   /// Types the phone sends.
@@ -30,6 +44,7 @@ class Capabilities {
     'kdeconnect.ping',
     'kdeconnect.clipboard',
     'kdeconnect.clipboard.connect',
+    'kdeconnect.share.request',
     'kdeconnect.notification',
     'kdeconnect.mpris',
     'kdeconnect.mpris.request',
@@ -40,19 +55,42 @@ class Capabilities {
     'kdeconnect.runcommand.request',
     'kdeconnect.runcommand.output',
     'kdeconnect.battery',
+    // Batch 2: this phone's sinks, desktop notifications
+    // request, ring/lock requests for the desktop, lock state,
+    // and the cellular connectivity report.
+    'kdeconnect.systemvolume',
+    'kdeconnect.notification.request',
+    'kdeconnect.findthisdevice.request',
+    'kdeconnect.lock',
+    'kdeconnect.lock.request',
+    'kdeconnect.connectivity_report',
+    // Batch 3: a photo for the desktop, this phone's
+    // shared-input acceptance and keyboard state, and a request
+    // for the desktop to share its input devices.
+    'kdeconnect.photo',
+    'kdeconnect.shareinputdevices',
+    'kdeconnect.shareinputdevices.request',
+    'kdeconnect.mousepad.keyboardstate',
   ];
 }
 
 /// Which user-facing plugin a packet type belongs to, mirroring
-/// the daemon's plugin_for_packet (src/packet.rs). Null means core
-/// traffic that is never gated: identity, pairing, ping, and the
-/// runcommand packets (the daemon maps those to no plugin either).
-String? pluginForPacketType(String type) {
+/// the daemon's plugin_for_packet_dir (src/packet.rs) from the
+/// phone's perspective. Null means core traffic that is never
+/// gated: identity, pairing, ping, and the runcommand packets
+/// (the daemon maps those to no plugin either). Direction
+/// matters for the notification packets: phone -> desktop is
+/// the notification plugin, desktop -> phone is
+/// receivenotifications, and a notification.request means
+/// "send me yours" in whichever direction it travels.
+String? pluginForPacketType(String type, {bool incoming = true}) {
   return switch (type) {
     'kdeconnect.clipboard' || 'kdeconnect.clipboard.connect' => 'clipboard',
     'kdeconnect.share.request' => 'share',
-    'kdeconnect.notification' ||
-    'kdeconnect.notification.request' ||
+    'kdeconnect.notification' =>
+      incoming ? 'receivenotifications' : 'notification',
+    'kdeconnect.notification.request' =>
+      incoming ? 'notification' : 'receivenotifications',
     'kdeconnect.notification.action' ||
     'kdeconnect.notification.reply' => 'notification',
     'kdeconnect.mpris' || 'kdeconnect.mpris.request' => 'mpris',
@@ -63,6 +101,14 @@ String? pluginForPacketType(String type) {
     'kdeconnect.mousepad.request' => 'remoteinput',
     'kdeconnect.battery' || 'kdeconnect.battery.request' => 'battery',
     'kdeconnect.findmyphone.request' => 'findmyphone',
+    'kdeconnect.findthisdevice.request' ||
+    'kdeconnect.findthisdevice' => 'findthisdevice',
+    'kdeconnect.lock' || 'kdeconnect.lock.request' => 'lockdevice',
+    'kdeconnect.connectivity_report' => 'connectivityreport',
+    'kdeconnect.photo' => 'photo',
+    'kdeconnect.shareinputdevices' ||
+    'kdeconnect.shareinputdevices.request' ||
+    'kdeconnect.mousepad.keyboardstate' => 'shareinputdevices',
     _ => null,
   };
 }
@@ -122,8 +168,8 @@ class Packet {
     // A disabled plugin drops its packet types from the advertised
     // capabilities, exactly like the daemon's capabilities() filter.
     // With no disabled plugins the lists are unchanged.
-    bool kept(String type) {
-      final plugin = pluginForPacketType(type);
+    bool kept(String type, bool incoming) {
+      final plugin = pluginForPacketType(type, incoming: incoming);
       return plugin == null || !disabledPlugins.contains(plugin);
     }
 
@@ -131,8 +177,12 @@ class Packet {
       'deviceId': deviceId,
       'deviceName': deviceName,
       'deviceType': 'phone',
-      'incomingCapabilities': Capabilities.incoming.where(kept).toList(),
-      'outgoingCapabilities': Capabilities.outgoing.where(kept).toList(),
+      'incomingCapabilities': Capabilities.incoming
+          .where((t) => kept(t, true))
+          .toList(),
+      'outgoingCapabilities': Capabilities.outgoing
+          .where((t) => kept(t, false))
+          .toList(),
       'protocolVersion': 7,
       'tcpPort': tcpPort,
     });

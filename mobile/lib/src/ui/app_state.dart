@@ -18,6 +18,8 @@ import 'package:path_provider/path_provider.dart';
 import '../platform/native_bridge.dart';
 import '../protocol/protocol.dart';
 import '../settings/app_prefs.dart';
+import '../settings/batch3_prefs.dart';
+import '../settings/notification_filter.dart';
 import '../settings/plugin_settings.dart';
 import '../settings/remote_input_prefs.dart';
 
@@ -56,10 +58,29 @@ enum ConnectOutcome {
   failed,
 }
 
+/// Content that arrived through the Android share sheet and
+/// is waiting for the user to pick a target device. Files are
+/// copies staged in the app cache by the native side.
+class PendingShare {
+  final String? text;
+  final List<({String path, String name, int size})> files;
+
+  const PendingShare({this.text, this.files = const []});
+
+  bool get isEmpty => (text == null || text!.isEmpty) && files.isEmpty;
+}
+
 class AppState extends ChangeNotifier {
   LocalIdentity? _identity;
   TrustStore? _trust;
   PluginSettings? _pluginSettings;
+  NotificationFilter? _notificationFilter;
+  Batch3Prefs? _batch3;
+  Timer? _networkGateTimer;
+  bool _networkAllowed = true;
+  String? _currentSsid;
+  final Map<String, Map<String, dynamic>> _shareInputState = {};
+  PendingShare? _pendingShare;
   RemoteInputPrefsStore? _remoteInputPrefs;
   AppPrefs? _prefs;
   Directory? _appDir;
@@ -91,6 +112,11 @@ class AppState extends ChangeNotifier {
   final Map<String, String> _selectedPlayers = {};
   final Map<String, String> _albumArtPaths = {};
   final Set<String> _artRequested = {};
+  // The desktop player currently mirrored into the local media
+  // session behind the system media controls, so transport
+  // commands from the Control Center tile route back to it.
+  String? _mirroredDeviceId;
+  String? _mirroredPlayer;
   // M5: per-device presenter state (deviceId -> ...).
   final Map<String, List<String>> _monitorLists = {};
   final Map<String, String?> _presenterMonitors = {};
@@ -102,6 +128,15 @@ class AppState extends ChangeNotifier {
   final Map<String, bool> _canAddCommands = {};
   final Map<String, List<RunCommandOutput>> _commandEvents = {};
   final Map<String, int?> _runningCommandIds = {};
+  // Batch 2: last reported desktop lock state per device,
+  // plus throttle/dedupe state for the connectivity report
+  // and phone-sink publishing.
+  final Map<String, bool> _desktopLocked = {};
+  String? _lastConnectivitySent;
+  DateTime? _lastConnectivityAt;
+  Timer? _connectivityTimer;
+  DateTime? _lastPhoneSinksAt;
+  Timer? _phoneSinksTimer;
   String? _lastClipboardSent;
   String? _lastClipboardApplied;
   String _status = 'Starting...';
@@ -114,6 +149,29 @@ class AppState extends ChangeNotifier {
   /// the stored ones, so pages never see a null.
   PluginSettings get pluginSettings =>
       _pluginSettings ?? PluginSettings.inMemory();
+
+  /// Per-app notification filter; an in-memory default until
+  /// initialize() loads the stored one.
+  NotificationFilter get notificationFilter =>
+      _notificationFilter ?? NotificationFilter.inMemory();
+
+  /// Batch 3 switches (trusted networks, Bluetooth); an
+  /// in-memory default until initialize() loads the stored ones.
+  Batch3Prefs get batch3 => _batch3 ?? Batch3Prefs.inMemory();
+
+  /// Whether the current network passes the trusted-networks
+  /// gate (always true while the switch is off).
+  bool get networkAllowed => _networkAllowed;
+
+  /// Last SSID the gate saw, or null when unknown.
+  String? get currentSsid => _currentSsid;
+
+  /// Last shared-input state a desktop reported, if any.
+  Map<String, dynamic>? shareInputStateFor(String deviceId) =>
+      _shareInputState[deviceId];
+
+  /// Share-sheet content waiting for a target device, if any.
+  PendingShare? get pendingShare => _pendingShare;
 
   RemoteInputPrefsStore get remoteInputPrefsStore =>
       _remoteInputPrefs ?? RemoteInputPrefsStore.inMemory();
@@ -197,6 +255,10 @@ class AppState extends ChangeNotifier {
   /// M3: id of the command currently running on a device, if any.
   int? runningCommandIdFor(String deviceId) => _runningCommandIds[deviceId];
 
+  /// Whether a desktop last reported itself locked
+  /// (kdeconnect.lock), or null when it never reported.
+  bool? desktopLockedFor(String deviceId) => _desktopLocked[deviceId];
+
   /// M5: monitor names the desktop reported (empty when it never
   /// answered the request — a stock desktop never does).
   List<String> monitorListFor(String deviceId) {
@@ -273,8 +335,10 @@ class AppState extends ChangeNotifier {
   AppState.test({
     required PluginSettings settings,
     RemoteInputPrefsStore? remoteInputPrefs,
+    NotificationFilter? notificationFilter,
   }) : _pluginSettings = settings {
     _remoteInputPrefs = remoteInputPrefs;
+    _notificationFilter = notificationFilter;
   }
 
   AppState({AppPrefs? prefs}) {
@@ -290,17 +354,33 @@ class AppState extends ChangeNotifier {
     NativeBridge.onPhoneNotification = _forwardPhoneNotification;
     NativeBridge.onPhonePlayerList = _forwardPhonePlayerList;
     NativeBridge.onPhoneMediaState = _forwardPhoneMediaState;
+    NativeBridge.onRemoteMediaControl = _handleRemoteMediaControl;
+    NativeBridge.onShareIntent = _onShareIntent;
+    NativeBridge.onPhoneVolumeChanged = _onPhoneVolumeChanged;
+    NativeBridge.onDesktopNotificationDismissed =
+        _onDesktopNotificationDismissed;
+    NativeBridge.onConnectivityChanged = _onConnectivityChanged;
+    NativeBridge.onBluetoothIdentity = (name) {
+      _logLine('Bluetooth identity exchanged with $name');
+      notifyListeners();
+    };
     unawaited(NativeBridge.signalEventsReady());
     try {
       final appDir = await getApplicationDocumentsDirectory();
       _appDir = appDir;
+      // A fresh identity starts named after the phone (the
+      // user's device name, else the model), like stock KDE
+      // Connect. An existing identity keeps its stored name
+      // and id, so pairing never breaks.
       final identity = await LocalIdentity.loadOrCreate(
         appDir,
-        deviceName: 'HyprConnect',
+        deviceName: await NativeBridge.defaultDeviceName() ?? 'HyprConnect',
       );
       final trust = await TrustStore.load(appDir);
       final pluginSettings = await PluginSettings.load(appDir);
       final remoteInputPrefs = await RemoteInputPrefsStore.load(appDir);
+      final notificationFilter = await NotificationFilter.load(appDir);
+      final batch3 = await Batch3Prefs.load(appDir);
       _receiveDir = await _resolveReceiveDir();
       _artDir = Directory('${appDir.path}/album-art');
       await _artDir!.create(recursive: true);
@@ -324,6 +404,8 @@ class AppState extends ChangeNotifier {
       _trust = trust;
       _pluginSettings = pluginSettings;
       _remoteInputPrefs = remoteInputPrefs;
+      _notificationFilter = notificationFilter;
+      _batch3 = batch3;
       _listener = listener;
       _discovery = discovery;
       if (!prefs.setupComplete && trust.devices.isNotEmpty) {
@@ -347,6 +429,16 @@ class AppState extends ChangeNotifier {
           unawaited(_sendBattery(conn));
         }
       });
+      // Trusted networks: re-check the SSID periodically and on
+      // every settings change. Fifteen seconds is plenty for a
+      // network switch and costs one WifiManager read.
+      unawaited(_refreshNetworkGate());
+      _networkGateTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+        unawaited(_refreshNetworkGate());
+      });
+      if (batch3.bluetoothEnabled) {
+        unawaited(_startBluetooth());
+      }
       notifyListeners();
     } catch (e) {
       _status = 'Failed to start: $e';
@@ -441,6 +533,27 @@ class AppState extends ChangeNotifier {
           await _handleNotificationReply(conn, packet);
         case 'kdeconnect.mpris.request':
           await _handlePhoneMediaRequest(conn, packet);
+        case 'kdeconnect.findmyphone.request':
+          await _handleFindMyPhone(conn);
+        case 'kdeconnect.systemvolume.request':
+          await _handlePhoneVolumeRequest(conn, packet);
+        case 'kdeconnect.notification':
+          await _handleDesktopNotification(conn, packet);
+        case 'kdeconnect.lock':
+          _handleDesktopLockState(conn, packet);
+        case 'kdeconnect.lock.request':
+          await _handleLockRequest(conn, packet);
+        case 'kdeconnect.photo':
+          await _handlePhotoRequest(conn, packet);
+        case 'kdeconnect.mousepad.request':
+          await _handleRemoteInput(conn, packet);
+        case 'kdeconnect.shareinputdevices.request':
+          await _handleShareInputRequest(conn, packet);
+        case 'kdeconnect.shareinputdevices':
+        case 'kdeconnect.mousepad.keyboardstate':
+          final id = conn.remoteDeviceId;
+          if (id != null) _shareInputState[id] = packet.body;
+          _logLine('${packet.type} from ${conn.remoteName}: ${packet.body}');
       }
     } catch (e) {
       _logLine('Failed to handle ${packet.type}: $e');
@@ -462,6 +575,7 @@ class AppState extends ChangeNotifier {
         _selectedPlayers[deviceId] = list.first;
       }
       if (list.isEmpty) _selectedPlayers.remove(deviceId);
+      _syncRemoteMediaSession();
       return;
     }
     if (MprisPlayerState.isAlbumArtPacket(packet)) {
@@ -472,6 +586,7 @@ class AppState extends ChangeNotifier {
     if (state.player.isEmpty) return;
     (_playerStates[deviceId] ??= {})[state.player] = state;
     _selectedPlayers.putIfAbsent(deviceId, () => state.player);
+    _syncRemoteMediaSession();
     final artUrl = state.albumArtUrl;
     if (artUrl.startsWith('file://') &&
         albumArtPathFor(deviceId, state.player) == null) {
@@ -504,6 +619,7 @@ class AppState extends ChangeNotifier {
       final file = File('${dir.path}/$filename');
       await file.writeAsBytes(bytes);
       _albumArtPaths['$deviceId|$player'] = file.path;
+      _syncRemoteMediaSession();
       _logLine('Album art received for $player (${bytes.length} bytes)');
     } catch (e) {
       _logLine('Failed to receive album art: $e');
@@ -675,10 +791,20 @@ class AppState extends ChangeNotifier {
     await conn.sendPacket(
       Packet.now('kdeconnect.sftp', {'serverRunning': false}),
     );
-    if (!await NativeBridge.hasAllFilesAccess()) {
+    final roots = await NativeBridge.sftpRoots();
+    final volumes = [
+      for (final entry in (roots['volumes'] as List? ?? const []))
+        if (entry is Map) entry.cast<String, dynamic>(),
+    ];
+    final custom = [
+      for (final entry in (roots['custom'] as List? ?? const []))
+        if (entry is Map) entry.cast<String, dynamic>(),
+    ];
+    final allFiles = await NativeBridge.hasAllFilesAccess();
+    if (!allFiles && custom.isEmpty) {
       _logLine(
         'SFTP browse from ${conn.remoteName} refused: '
-        'all-files access is not granted',
+        'all-files access is not granted and no folder is shared',
       );
       return;
     }
@@ -698,15 +824,39 @@ class AppState extends ChangeNotifier {
       _logLine('SFTP: no local address to advertise');
       return;
     }
+    // Every storage volume (internal, SD card) plus the
+    // user-chosen folders, in the stock multiPaths/pathNames
+    // shape. Without all-files access only the chosen folders
+    // are advertised; the persisted SAF grant is what the
+    // user approved for those.
+    final multiPaths = <String>[];
+    final pathNames = <String>[];
+    void addRoot(String? path, String? name) {
+      if (path == null || path.isEmpty || multiPaths.contains(path)) return;
+      multiPaths.add(path);
+      pathNames.add(name == null || name.isEmpty ? path : name);
+    }
+
+    if (allFiles) {
+      for (final volume in volumes) {
+        addRoot(volume['path'] as String?, volume['name'] as String?);
+      }
+      if (multiPaths.isEmpty) {
+        addRoot('/storage/emulated/0', 'Internal storage');
+      }
+    }
+    for (final root in custom) {
+      addRoot(root['path'] as String?, root['name'] as String?);
+    }
     await conn.sendPacket(
       Packet.now('kdeconnect.sftp', {
         'ip': ip,
         'port': server['port'],
         'user': server['user'],
         'password': server['password'],
-        'path': '/storage/emulated/0',
-        'multiPaths': ['/storage/emulated/0'],
-        'pathNames': ['Internal storage'],
+        'path': multiPaths.first,
+        'multiPaths': multiPaths,
+        'pathNames': pathNames,
       }),
     );
     _logLine(
@@ -744,6 +894,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _onIncoming(Socket raw) async {
+    if (batch3.trustedEnabled && !_networkAllowed) {
+      _logLine('Incoming connection refused (untrusted network)');
+      await raw.close();
+      return;
+    }
     final identity = _identity;
     final trust = _trust;
     final listener = _listener;
@@ -751,6 +906,10 @@ class AppState extends ChangeNotifier {
       await raw.close();
       return;
     }
+    // Capture the peer address before the TLS upgrade: upgrading
+    // closes the raw socket, and reading remoteAddress afterwards
+    // throws, which used to lose the first-contact list entry.
+    final remoteAddress = raw.remoteAddress;
     try {
       final conn = DeviceConnection(
         identity: identity,
@@ -774,7 +933,7 @@ class AppState extends ChangeNotifier {
           deviceId: remoteId,
           name: conn.remoteName ?? '',
           deviceType: '',
-          address: raw.remoteAddress,
+          address: remoteAddress,
           tcpPort: 1714,
         );
       }
@@ -809,6 +968,7 @@ class AppState extends ChangeNotifier {
         // phone's current media players at once; notifications
         // are resent when it asks, which it does on connect.
         unawaited(_sendPhoneMediaSnapshot(conn));
+        unawaited(_sendBatch2Snapshot(conn));
       }
       notifyListeners();
     });
@@ -822,6 +982,7 @@ class AppState extends ChangeNotifier {
         if (_connections[id] == conn) {
           _connections.remove(id);
           _lastBatterySent.remove(id);
+          _syncRemoteMediaSession();
           // The browse server only exists for a live peer.
           unawaited(NativeBridge.stopSftpServer());
           notifyListeners();
@@ -856,10 +1017,304 @@ class AppState extends ChangeNotifier {
   /// forward it to every paired desktop, exactly as the stock
   /// app does.
   void _forwardPhoneNotification(Map<String, dynamic> body) {
-    final packet = Packet.now('kdeconnect.notification', body);
     for (final conn in _pluginTargets('notification')) {
-      unawaited(_sendQuietly(conn, packet));
+      unawaited(_sendNotificationBody(conn, body));
     }
+  }
+
+  /// Send one phone notification to one desktop, honouring the
+  /// per-app filter and attaching the app icon as the packet
+  /// payload (with its payloadHash) like the stock app. The
+  /// internal _package and _iconPng fields from the native
+  /// side never go on the wire. Cancellations always pass, so
+  /// a notification mirrored before its app was blocked still
+  /// disappears from the desktop.
+  Future<void> _sendNotificationBody(
+    DeviceConnection conn,
+    Map<String, dynamic> rawBody,
+  ) async {
+    final body = Map<String, dynamic>.of(rawBody);
+    final packageName = body.remove('_package') as String? ?? '';
+    final icon = body.remove('_iconPng');
+    final isCancel = body['isCancel'] == true;
+    if (!isCancel && packageName.isNotEmpty) {
+      unawaited(
+        notificationFilter.noteSeenApp(
+          packageName,
+          body['appName'] as String? ?? packageName,
+        ),
+      );
+      if (!notificationFilter.allows(packageName)) return;
+    }
+    try {
+      if (icon is Uint8List && icon.isNotEmpty && !isCancel) {
+        await conn.sendPayloadPacket(
+          type: 'kdeconnect.notification',
+          body: body,
+          size: icon.length,
+          bytes: Stream<List<int>>.value(icon),
+        );
+      } else {
+        // No icon: the hash would name a payload that is not
+        // attached, so it goes too.
+        body.remove('payloadHash');
+        await conn.sendPacket(Packet.now('kdeconnect.notification', body));
+      }
+    } catch (_) {
+      // A channel that died mid-send is not worth surfacing.
+    }
+  }
+
+  /// A desktop asked this phone to ring: loud alarm, vibration
+  /// and flashlight, natively, unless the plugin is off for
+  /// that device or the channel is not paired.
+  Future<void> _handleFindMyPhone(DeviceConnection conn) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !conn.isPaired) return;
+    if (!pluginSettings.isEnabled(id, 'findmyphone')) {
+      _logLine('Find my phone from ${conn.remoteName} ignored: plugin off');
+      return;
+    }
+    _logLine('Ringing for ${conn.remoteName} (find my phone)');
+    await NativeBridge.ringPhone(conn.remoteName ?? '');
+  }
+
+  // ---- Batch 2 ------------------------------------------------
+
+  /// Everything batch 2 publishes when a desktop pairs or
+  /// reconnects: this phone's volume sinks, its connectivity
+  /// report and lock state, a request for the desktop's lock
+  /// state, and a request for its notifications (the stock
+  /// receive-notifications plugin asks on start).
+  Future<void> _sendBatch2Snapshot(DeviceConnection conn) async {
+    final id = conn.remoteDeviceId;
+    if (id == null) return;
+    if (pluginSettings.isEnabled(id, 'systemvolume')) {
+      await _publishPhoneSinks(conn);
+    }
+    if (pluginSettings.isEnabled(id, 'connectivityreport')) {
+      await _sendConnectivityReport(conn, force: true);
+    }
+    if (pluginSettings.isEnabled(id, 'lockdevice')) {
+      await _sendLockState(conn);
+      await conn.sendPacket(
+        Packet.now('kdeconnect.lock.request', {'requestLocked': true}),
+      );
+    }
+    if (pluginSettings.isEnabled(id, 'receivenotifications')) {
+      await conn.sendPacket(
+        Packet.now('kdeconnect.notification.request', {'request': true}),
+      );
+    }
+  }
+
+  Future<void> _publishPhoneSinks(DeviceConnection conn) async {
+    final sinks = await NativeBridge.phoneSinks();
+    if (sinks.isEmpty) return;
+    await conn.sendPacket(
+      Packet.now('kdeconnect.systemvolume', {'sinkList': sinks}),
+    );
+  }
+
+  /// Phone volume changed on the phone: republish, throttled
+  /// so a held volume key does not flood the channel.
+  void _onPhoneVolumeChanged() {
+    final now = DateTime.now();
+    final last = _lastPhoneSinksAt;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 400)) {
+      _phoneSinksTimer ??= Timer(const Duration(milliseconds: 450), () {
+        _phoneSinksTimer = null;
+        _onPhoneVolumeChanged();
+      });
+      return;
+    }
+    _lastPhoneSinksAt = now;
+    for (final conn in _pluginTargets('systemvolume')) {
+      unawaited(_publishPhoneSinks(conn));
+    }
+  }
+
+  /// The desktop asked for this phone's sinks or set one
+  /// stream's volume/mute (kdeconnect.systemvolume.request,
+  /// the same shape this phone sends the desktop).
+  Future<void> _handlePhoneVolumeRequest(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !conn.isPaired) return;
+    if (!pluginSettings.isEnabled(id, 'systemvolume')) return;
+    if (packet.body['requestSinks'] == true) {
+      await _publishPhoneSinks(conn);
+      return;
+    }
+    final name = packet.body['name'] as String?;
+    if (name == null) return;
+    final updated = await NativeBridge.setPhoneSink(
+      name: name,
+      volume: (packet.body['volume'] as num?)?.toInt(),
+      muted: packet.body['muted'] as bool?,
+    );
+    if (updated != null) {
+      await conn.sendPacket(
+        Packet.now('kdeconnect.systemvolume', {
+          'name': updated['name'],
+          'volume': updated['volume'],
+          'muted': updated['muted'],
+        }),
+      );
+    }
+  }
+
+  /// A desktop notification arrived for this phone
+  /// (receivenotifications), or a dismissal: a desktop- id
+  /// cancels the copy shown here, any other id is one of this
+  /// phone's notifications dismissed on the desktop.
+  Future<void> _handleDesktopNotification(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !conn.isPaired) return;
+    final notifId = packet.body['id'] as String? ?? '';
+    if (notifId.isEmpty) return;
+    if (packet.body['isCancel'] == true) {
+      if (notifId.startsWith('desktop-')) {
+        await NativeBridge.cancelDesktopNotification(notifId);
+      } else {
+        await NativeBridge.dismissPhoneNotification(notifId);
+      }
+      return;
+    }
+    if (!pluginSettings.isEnabled(id, 'receivenotifications')) return;
+    if (packet.body['silent'] == true) return;
+    final appName = packet.body['appName'] as String? ?? '';
+    final ticker = packet.body['ticker'] as String? ?? '';
+    final title = packet.body['title'] as String? ?? '';
+    final text = packet.body['text'] as String? ?? '';
+    await NativeBridge.showDesktopNotification(
+      id: notifId,
+      appName: appName,
+      title: title,
+      text: text.isNotEmpty ? text : ticker,
+    );
+    _logLine('Desktop notification from ${conn.remoteName}: $ticker');
+  }
+
+  /// A desktop notification was swiped away on this phone:
+  /// sync the dismissal back.
+  void _onDesktopNotificationDismissed(String id) {
+    if (id.isEmpty) return;
+    for (final conn in _pluginTargets('receivenotifications')) {
+      unawaited(
+        _sendQuietly(
+          conn,
+          Packet.now('kdeconnect.notification', {'id': id, 'isCancel': true}),
+        ),
+      );
+    }
+  }
+
+  void _handleDesktopLockState(DeviceConnection conn, Packet packet) {
+    final id = conn.remoteDeviceId;
+    final locked = packet.body['isLocked'] as bool?;
+    if (id == null || locked == null) return;
+    _desktopLocked[id] = locked;
+    _logLine('${conn.remoteName} reports locked=$locked');
+  }
+
+  Future<void> _sendLockState(DeviceConnection conn) async {
+    final status = await NativeBridge.lockStatus();
+    await conn.sendPacket(
+      Packet.now('kdeconnect.lock', {'isLocked': status['locked'] == true}),
+    );
+  }
+
+  /// The desktop asked to lock this phone or for its state
+  /// (kdeconnect.lock.request {setLocked|requestLocked}).
+  Future<void> _handleLockRequest(DeviceConnection conn, Packet packet) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !conn.isPaired) return;
+    if (!pluginSettings.isEnabled(id, 'lockdevice')) return;
+    if (packet.body['setLocked'] == true) {
+      final done = await NativeBridge.lockPhone();
+      _logLine(
+        done
+            ? 'Locked by ${conn.remoteName}'
+            : 'Lock from ${conn.remoteName} refused: device admin not granted',
+      );
+    }
+    // Unlocking this phone remotely is not possible through
+    // device admin; the state reply says so honestly. After a
+    // lock, give the keyguard a moment to engage so the reply
+    // does not report the pre-lock state.
+    if (packet.body['setLocked'] == true) {
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+    }
+    await _sendLockState(conn);
+  }
+
+  /// Ring the desktop (findthisdevice tile).
+  Future<bool> ringDesktop(String deviceId) async {
+    final conn = _connections[deviceId];
+    if (conn == null || !conn.isPaired) return false;
+    try {
+      await conn.sendPacket(
+        Packet.now('kdeconnect.findthisdevice.request', {}),
+      );
+      _logLine('Ringing ${conn.remoteName} (find this device)');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Lock the desktop (lockdevice tile).
+  Future<bool> lockDesktop(String deviceId) async {
+    final conn = _connections[deviceId];
+    if (conn == null || !conn.isPaired) return false;
+    try {
+      await conn.sendPacket(
+        Packet.now('kdeconnect.lock.request', {'setLocked': true}),
+      );
+      _logLine('Lock requested on ${conn.remoteName}');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _onConnectivityChanged() {
+    // Throttle to one report per five seconds, trailing edge.
+    final now = DateTime.now();
+    final last = _lastConnectivityAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 5)) {
+      _connectivityTimer ??= Timer(const Duration(seconds: 5), () {
+        _connectivityTimer = null;
+        _onConnectivityChanged();
+      });
+      return;
+    }
+    for (final conn in _pluginTargets('connectivityreport')) {
+      unawaited(_sendConnectivityReport(conn));
+    }
+  }
+
+  Future<void> _sendConnectivityReport(
+    DeviceConnection conn, {
+    bool force = false,
+  }) async {
+    final report = await NativeBridge.connectivityReport();
+    if (report['permission'] != true) return;
+    final strengths = report['signalStrengths'];
+    if (strengths is! Map || strengths.isEmpty) return;
+    final body = {'signalStrengths': strengths};
+    final encoded = jsonEncode(body);
+    if (!force && encoded == _lastConnectivitySent) return;
+    _lastConnectivitySent = encoded;
+    _lastConnectivityAt = DateTime.now();
+    await conn.sendPacket(Packet.now('kdeconnect.connectivity_report', body));
   }
 
   void _forwardPhonePlayerList(List<String> players) {
@@ -900,7 +1355,7 @@ class AppState extends ChangeNotifier {
     final id = conn.remoteDeviceId;
     if (id == null || !pluginSettings.isEnabled(id, 'notification')) return;
     for (final body in await NativeBridge.activeNotifications()) {
-      await conn.sendPacket(Packet.now('kdeconnect.notification', body));
+      await _sendNotificationBody(conn, body);
     }
   }
 
@@ -980,8 +1435,30 @@ class AppState extends ChangeNotifier {
         value: (body['Seek'] as num).toInt(),
       );
     }
-    // Album-art pulls (albumArtUrl) are not answered yet: the
-    // phone publishes no art URL, so the daemon never asks.
+    // Album-art pull: the desktop echoes the albumArtUrl this
+    // phone published; answer with a transferringAlbumArt
+    // packet carrying the image as payload, like the stock app.
+    final artUrl = body['albumArtUrl'] as String?;
+    if (artUrl != null && artUrl.isNotEmpty) {
+      final bytes = await NativeBridge.albumArtBytes(
+        player: player,
+        albumArtUrl: artUrl,
+      );
+      if (bytes == null || bytes.isEmpty) {
+        _logLine('Album art for $player no longer available');
+        return;
+      }
+      await conn.sendPayloadPacket(
+        type: 'kdeconnect.mpris',
+        body: {
+          'player': player,
+          'transferringAlbumArt': true,
+          'albumArtUrl': artUrl,
+        },
+        size: bytes.length,
+        bytes: Stream<List<int>>.value(bytes),
+      );
+    }
   }
 
   void _logLine(String line) {
@@ -1024,6 +1501,7 @@ class AppState extends ChangeNotifier {
   /// it is already connected or an attempt is fresh. First pairing
   /// stays a deliberate user action and is never auto-started.
   void _maybeAutoConnect(DiscoveredDevice device) {
+    if (batch3.trustedEnabled && !_networkAllowed) return;
     final trust = _trust;
     if (trust == null || !trust.isTrusted(device.deviceId)) return;
     if (_connections[device.deviceId]?.isConnected ?? false) return;
@@ -1055,6 +1533,10 @@ class AppState extends ChangeNotifier {
   /// it announces itself on discovery and waits for the desktop to
   /// connect back (see connection.dart for why).
   Future<ConnectOutcome> connectTo(DeviceListEntry entry) async {
+    if (batch3.trustedEnabled && !await _refreshNetworkGate()) {
+      _logLine('Connect refused: current network is not trusted');
+      return ConnectOutcome.failed;
+    }
     final identity = _identity;
     final trust = _trust;
     final listener = _listener;
@@ -1330,6 +1812,104 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Mirror the primary desktop player into the local media
+  /// session behind the system media controls. Primary means a
+  /// playing player on a paired, connected device with the
+  /// multimedia plugin on; failing that, the selected player of
+  /// the first such device that has reported state. No eligible
+  /// player clears the session, so the Control Center tile
+  /// disappears on disconnect, plugin off, or player exit.
+  void _syncRemoteMediaSession() {
+    String? bestDevice;
+    MprisPlayerState? best;
+    for (final conn in _connections.values) {
+      final id = conn.remoteDeviceId;
+      if (id == null || !conn.isPaired || !conn.isConnected) continue;
+      if (!pluginSettings.isEnabled(id, 'mpris')) continue;
+      final states = _playerStates[id];
+      if (states == null || states.isEmpty) continue;
+      final listed = _playerLists[id];
+      MprisPlayerState? candidate;
+      for (final state in states.values) {
+        if (listed != null &&
+            listed.isNotEmpty &&
+            !listed.contains(state.player)) {
+          continue;
+        }
+        if (state.isPlaying) {
+          candidate = state;
+          break;
+        }
+        candidate ??= state.player == _selectedPlayers[id] ? state : null;
+      }
+      candidate ??= states.values.firstOrNull;
+      if (candidate == null) continue;
+      if (best == null || (candidate.isPlaying && !best.isPlaying)) {
+        bestDevice = id;
+        best = candidate;
+      }
+      if (best.isPlaying) break;
+    }
+    _mirroredDeviceId = bestDevice;
+    _mirroredPlayer = best?.player;
+    if (bestDevice == null || best == null) {
+      unawaited(NativeBridge.updateRemoteMediaSession(null));
+      return;
+    }
+    final conn = _connections[bestDevice];
+    unawaited(
+      NativeBridge.updateRemoteMediaSession({
+        'player': best.player,
+        'deviceName': conn?.remoteName ?? '',
+        'title': best.title,
+        'artist': best.artist,
+        'album': best.album,
+        'isPlaying': best.isPlaying,
+        'posMs': best.posMs,
+        'lengthMs': best.lengthMs,
+        'volume': best.volume,
+        'canPlay': best.canPlay,
+        'canPause': best.canPause,
+        'canGoNext': best.canGoNext,
+        'canGoPrevious': best.canGoPrevious,
+        'canSeek': best.canSeek,
+        'artPath': albumArtPathFor(bestDevice, best.player),
+      }),
+    );
+  }
+
+  /// A transport command from the system media controls,
+  /// routed to the mirrored desktop player. SeekTo arrives in
+  /// milliseconds, SetVolume in percent; the daemon answers
+  /// every command with a fresh state packet, which re-syncs
+  /// the session, so nothing is updated optimistically here.
+  void _handleRemoteMediaControl(String action, int value) {
+    final deviceId = _mirroredDeviceId;
+    final player = _mirroredPlayer;
+    final conn = deviceId == null ? null : _connections[deviceId];
+    if (deviceId == null || player == null || conn == null) return;
+    if (!pluginSettings.isEnabled(deviceId, 'mpris')) return;
+    unawaited(() async {
+      try {
+        switch (action) {
+          case 'Play' ||
+              'Pause' ||
+              'PlayPause' ||
+              'Next' ||
+              'Previous' ||
+              'Stop':
+            await conn.sendMprisAction(player, action);
+          case 'SeekTo':
+            await conn.sendMprisSetPosition(player, value * 1000);
+          case 'SetVolume':
+            await conn.sendMprisVolume(player, value);
+        }
+      } catch (e) {
+        _logLine('System media control failed: $e');
+      }
+    }());
+  }
+
   /// M3: ask a device for its player list. State packets arrive on
   /// their own afterwards (the daemon pushes them when players
   /// appear, change, or answer an action).
@@ -1348,6 +1928,7 @@ class AppState extends ChangeNotifier {
   /// The page also asks for a fresh state right away.
   Future<void> selectMprisPlayer(String deviceId, String player) async {
     _selectedPlayers[deviceId] = player;
+    _syncRemoteMediaSession();
     final conn = _connections[deviceId];
     if (conn != null) {
       try {
@@ -1712,6 +2293,7 @@ class AppState extends ChangeNotifier {
   Future<void> unpair(String deviceId) async {
     final conn = _connections.remove(deviceId);
     if (conn == null) return;
+    _syncRemoteMediaSession();
     try {
       await conn.unpair();
       _logLine('Unpaired from ${conn.remoteName}');
@@ -1734,12 +2316,370 @@ class AppState extends ChangeNotifier {
     if (conn != null) {
       conn.disabledPlugins = pluginSettings.disabledPluginsFor(deviceId);
     }
+    if (pluginId == 'mpris') _syncRemoteMediaSession();
+    if (enabled && conn != null && conn.isPaired) {
+      // Turning a batch-2 plugin on mid-connection takes
+      // effect at once, not only on the next reconnect.
+      if (pluginId == 'receivenotifications') {
+        unawaited(
+          _sendQuietly(
+            conn,
+            Packet.now('kdeconnect.notification.request', {'request': true}),
+          ),
+        );
+      } else if (pluginId == 'systemvolume') {
+        unawaited(_publishPhoneSinks(conn));
+      } else if (pluginId == 'connectivityreport') {
+        unawaited(_sendConnectivityReport(conn, force: true));
+      } else if (pluginId == 'lockdevice') {
+        unawaited(_sendLockState(conn));
+      }
+    }
     notifyListeners();
+  }
+
+  // ---- Share sheet ------------------------------------------------
+
+  void _onShareIntent(Map<String, dynamic> share) {
+    final files = <({String path, String name, int size})>[];
+    final rawFiles = share['files'];
+    if (rawFiles is List) {
+      for (final entry in rawFiles) {
+        if (entry is Map) {
+          final path = entry['path'] as String?;
+          final name = entry['name'] as String?;
+          if (path != null && name != null) {
+            files.add((
+              path: path,
+              name: name,
+              size: (entry['size'] as num?)?.toInt() ?? 0,
+            ));
+          }
+        }
+      }
+    }
+    final pending = PendingShare(text: share['text'] as String?, files: files);
+    if (pending.isEmpty) return;
+    _pendingShare = pending;
+    _logLine(
+      'Shared into HyprConnect: ${files.length} file(s)'
+      '${pending.text != null ? ' plus text' : ''}',
+    );
+    notifyListeners();
+  }
+
+  /// Devices a share can go to right now: paired, connected,
+  /// and with the share plugin enabled.
+  List<DeviceListEntry> get shareTargets {
+    final ids = _pluginTargets('share')
+        .map((conn) => conn.remoteDeviceId)
+        .whereType<String>()
+        .toSet();
+    return entries.where((entry) => ids.contains(entry.deviceId)).toList();
+  }
+
+  /// Send the pending share to one device: files through the
+  /// payload channel, text as a url share when it is a link
+  /// and as a text share otherwise, like the stock app.
+  /// Returns false when there is nothing to send or the device
+  /// is not reachable; the pending share is cleared either way
+  /// once sending was attempted.
+  Future<bool> sendPendingShare(String deviceId) async {
+    final pending = _pendingShare;
+    final conn = _connections[deviceId];
+    if (pending == null || conn == null || !conn.isPaired) return false;
+    _pendingShare = null;
+    notifyListeners();
+    var ok = true;
+    try {
+      for (final file in pending.files) {
+        final staged = File(file.path);
+        final size = file.size > 0 ? file.size : await staged.length();
+        await conn.sendFile(
+          filename: file.name,
+          size: size,
+          bytes: staged.openRead(),
+        );
+        _logLine('Shared file sent to ${conn.remoteName}: ${file.name}');
+      }
+      final text = pending.text?.trim();
+      if (text != null && text.isNotEmpty) {
+        final uri = Uri.tryParse(text);
+        final isUrl =
+            uri != null &&
+            (uri.scheme == 'http' || uri.scheme == 'https') &&
+            uri.host.isNotEmpty &&
+            !text.contains(RegExp(r'\s'));
+        if (isUrl) {
+          await conn.sendShareUrl(text);
+        } else {
+          await conn.sendShareText(text);
+        }
+        _logLine(
+          'Shared ${isUrl ? 'link' : 'text'} sent to ${conn.remoteName}',
+        );
+      }
+    } catch (e) {
+      ok = false;
+      _logLine('Share to ${conn.remoteName} failed: $e');
+    } finally {
+      await _cleanupShareFiles(pending);
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  /// Drop the pending share without sending it.
+  Future<void> dismissPendingShare() async {
+    final pending = _pendingShare;
+    _pendingShare = null;
+    notifyListeners();
+    if (pending != null) await _cleanupShareFiles(pending);
+  }
+
+  Future<void> _cleanupShareFiles(PendingShare pending) async {
+    for (final file in pending.files) {
+      try {
+        await File(file.path).delete();
+      } catch (_) {}
+    }
+  }
+
+  // ---- Notification filter -----------------------------------------
+
+  Future<void> setNotificationFilterMode(NotificationFilterMode mode) async {
+    await notificationFilter.setMode(mode);
+    notifyListeners();
+  }
+
+  Future<void> setNotificationFilterSelected(
+    String packageName,
+    bool selected,
+  ) async {
+    await notificationFilter.setSelected(packageName, selected);
+    notifyListeners();
+  }
+
+  // ---- Batch 3: photo, shared input, trusted networks, Bluetooth ----
+
+  /// The desktop asked for a photo (kdeconnect.photo). Capture
+  /// through the system camera, then stream the image to the
+  /// payload port the request named; a request without a port
+  /// gets the share shape instead (we name a port and the
+  /// desktop fetches). Cancelling the camera sends nothing.
+  Future<void> _handlePhotoRequest(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !conn.isPaired) return;
+    if (!pluginSettings.isEnabled(id, 'photo')) {
+      _logLine('Photo request from ${conn.remoteName} dropped (plugin off)');
+      return;
+    }
+    _logLine('Photo requested by ${conn.remoteName}');
+    final path = await NativeBridge.capturePhoto();
+    if (path == null) {
+      _logLine('Photo capture cancelled');
+      return;
+    }
+    final file = File(path);
+    final port = (packet.payloadTransferInfo?['port'] as num?)?.toInt();
+    try {
+      if (port != null) {
+        await conn.sendStreamToPayloadPort(
+          port: port,
+          bytes: file.openRead(),
+        );
+      } else {
+        await conn.sendPayloadPacket(
+          type: 'kdeconnect.photo',
+          body: {'filename': path.split('/').last},
+          size: await file.length(),
+          bytes: file.openRead(),
+        );
+      }
+      _logLine('Photo sent to ${conn.remoteName}');
+    } catch (e) {
+      _logLine('Photo send failed: $e');
+    }
+  }
+
+  /// Take a photo now and send it to one desktop, unasked (the
+  /// device-page photo tile).
+  Future<bool> sendPhoto(String deviceId) async {
+    final conn = _connections[deviceId];
+    if (conn == null || !conn.isPaired) return false;
+    final path = await NativeBridge.capturePhoto();
+    if (path == null) return false;
+    final file = File(path);
+    try {
+      await conn.sendPayloadPacket(
+        type: 'kdeconnect.photo',
+        body: {'filename': path.split('/').last},
+        size: await file.length(),
+        bytes: file.openRead(),
+      );
+      _logLine('Photo sent to ${conn.remoteName}');
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _logLine('Photo send failed: $e');
+      return false;
+    }
+  }
+
+  /// Desktop keyboard/mouse input for this phone
+  /// (kdeconnect.mousepad.request in the desktop-to-phone
+  /// direction). Applied by the accessibility receiver; without
+  /// that grant the packets are dropped and logged once in a
+  /// while, never queued.
+  DateTime? _lastInputDropLog;
+  Future<void> _handleRemoteInput(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !conn.isPaired) return;
+    if (!pluginSettings.isEnabled(id, 'shareinputdevices')) return;
+    final applied = await NativeBridge.remoteInput(packet.body);
+    if (!applied) {
+      final now = DateTime.now();
+      if (_lastInputDropLog == null ||
+          now.difference(_lastInputDropLog!) > const Duration(seconds: 30)) {
+        _lastInputDropLog = now;
+        _logLine(
+          'Remote input from ${conn.remoteName} not applied '
+          '(accessibility receiver off?)',
+        );
+      }
+    }
+  }
+
+  /// The desktop wants to start or stop sharing its input
+  /// devices. Answer with whether this phone can accept input
+  /// right now (accessibility receiver enabled), in the stock
+  /// kdeconnect.shareinputdevices shape.
+  Future<void> _handleShareInputRequest(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !conn.isPaired) return;
+    final status = await NativeBridge.accessibilityStatus();
+    final enabled = status['enabled'] == true;
+    _logLine(
+      'Share input ${packet.body['request'] == true ? 'started' : 'stopped'} '
+      'by ${conn.remoteName}; receiver ${enabled ? 'ready' : 'not enabled'}',
+    );
+    await _sendQuietly(
+      conn,
+      Packet.now('kdeconnect.shareinputdevices', {'state': enabled}),
+    );
+    await _sendQuietly(
+      conn,
+      Packet.now('kdeconnect.mousepad.keyboardstate', {'state': enabled}),
+    );
+  }
+
+  /// Re-read the SSID and apply the trusted-networks gate:
+  /// advertising stops and live connections close on an
+  /// untrusted network, both resume on a trusted one. Returns
+  /// whether the network is allowed.
+  Future<bool> _refreshNetworkGate() async {
+    if (!batch3.trustedEnabled) {
+      _networkAllowed = true;
+      _discovery?.advertising = true;
+      return true;
+    }
+    final info = await NativeBridge.currentSsid();
+    _currentSsid = info['ssid'] as String?;
+    final allowed = batch3.networkAllowed(_currentSsid);
+    if (allowed != _networkAllowed) {
+      _logLine(
+        allowed
+            ? 'Trusted network "${_currentSsid ?? ''}": connecting allowed'
+            : 'Untrusted network "${_currentSsid ?? 'unknown'}": '
+                  'not advertising or connecting',
+      );
+    }
+    _networkAllowed = allowed;
+    _discovery?.advertising = allowed;
+    if (!allowed && _connections.isNotEmpty) {
+      for (final conn in _connections.values.toList()) {
+        unawaited(conn.close());
+      }
+      _connections.clear();
+      _syncRemoteMediaSession();
+    }
+    if (allowed) {
+      _discovery?.broadcastIdentity();
+      for (final device in _found.values) {
+        _maybeAutoConnect(device);
+      }
+    }
+    notifyListeners();
+    return allowed;
+  }
+
+  Future<void> setTrustedNetworksEnabled(bool enabled) async {
+    await batch3.setTrustedEnabled(enabled);
+    await _refreshNetworkGate();
+    notifyListeners();
+  }
+
+  Future<void> addTrustedSsid(String ssid) async {
+    await batch3.addTrustedSsid(ssid);
+    await _refreshNetworkGate();
+    notifyListeners();
+  }
+
+  Future<void> removeTrustedSsid(String ssid) async {
+    await batch3.removeTrustedSsid(ssid);
+    await _refreshNetworkGate();
+    notifyListeners();
+  }
+
+  String _identityLine() {
+    final identity = _identity;
+    final listener = _listener;
+    if (identity == null || listener == null) return '';
+    return Packet.identity(
+      deviceId: identity.deviceId,
+      deviceName: identity.deviceName,
+      tcpPort: listener.port,
+    ).toLine();
+  }
+
+  Future<void> _startBluetooth() async {
+    final state = await NativeBridge.bluetoothStart(_identityLine());
+    _logLine('Bluetooth backend: ${state ?? 'unavailable'}');
+    notifyListeners();
+  }
+
+  Future<void> setBluetoothEnabled(bool enabled) async {
+    await batch3.setBluetoothEnabled(enabled);
+    if (enabled) {
+      await _startBluetooth();
+    } else {
+      await NativeBridge.bluetoothStop();
+      _logLine('Bluetooth backend: off');
+    }
+    notifyListeners();
+  }
+
+  Future<String?> bluetoothConnectBonded() async {
+    final state = await NativeBridge.bluetoothConnectBonded(_identityLine());
+    _logLine('Bluetooth connect bonded: ${state ?? 'unavailable'}');
+    notifyListeners();
+    return state;
   }
 
   @override
   void dispose() {
     _batteryTimer?.cancel();
+    _networkGateTimer?.cancel();
+    unawaited(NativeBridge.updateRemoteMediaSession(null));
     for (final conn in _connections.values) {
       unawaited(conn.close());
     }

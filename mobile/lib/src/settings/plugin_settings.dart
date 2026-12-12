@@ -42,6 +42,12 @@ const List<PluginInfo> pluginCatalog = [
   PluginInfo(id: 'battery'),
   PluginInfo(id: 'findmyphone'),
   PluginInfo(id: 'runcommand', tilePhase: 'M3'),
+  PluginInfo(id: 'receivenotifications'),
+  PluginInfo(id: 'findthisdevice'),
+  PluginInfo(id: 'lockdevice'),
+  PluginInfo(id: 'connectivityreport'),
+  PluginInfo(id: 'photo'),
+  PluginInfo(id: 'shareinputdevices'),
 ];
 
 PluginInfo? pluginById(String id) {
@@ -51,7 +57,7 @@ PluginInfo? pluginById(String id) {
   return null;
 }
 
-/// The six device-page tiles, in the order the M1 shell shows them.
+/// The device-page tiles, in the order the M1 shell shows them.
 /// Each tile is powered by one plugin.
 const List<({String pluginId})> deviceTiles = [
   (pluginId: 'share'),
@@ -60,6 +66,10 @@ const List<({String pluginId})> deviceTiles = [
   (pluginId: 'mpris'),
   (pluginId: 'remoteinput'),
   (pluginId: 'runcommand'),
+  (pluginId: 'findthisdevice'),
+  (pluginId: 'lockdevice'),
+  (pluginId: 'photo'),
+  (pluginId: 'shareinputdevices'),
 ];
 
 class PluginSettings {

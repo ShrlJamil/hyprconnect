@@ -1,3 +1,4 @@
+pub mod batch3;
 pub mod clipboard;
 pub mod dot;
 pub mod pointer;

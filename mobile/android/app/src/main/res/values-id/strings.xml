@@ -6,4 +6,20 @@
     <string name="notif_channel_pairing">Permintaan pairing</string>
     <string name="pairing_notif_title">Permintaan pairing</string>
     <string name="pairing_notif_text">%1$s ingin pairing dengan perangkat ini</string>
+    <string name="notif_channel_remote_media">Media desktop</string>
+    <string name="notif_channel_findmyphone">Temukan HP saya</string>
+    <string name="findmyphone_title">Temukan HP saya</string>
+    <string name="findmyphone_text">HP kamu berdering. Ketuk untuk berhenti.</string>
+    <string name="findmyphone_text_from">%1$s membunyikan HP ini. Ketuk untuk berhenti.</string>
+    <string name="findmyphone_stop">Berhenti berdering</string>
+    <string name="notif_channel_desktop">Notifikasi desktop</string>
+    <string name="volume_stream_music">Media</string>
+    <string name="volume_stream_ring">Dering</string>
+    <string name="volume_stream_notification">Notifikasi</string>
+    <string name="volume_stream_alarm">Alarm</string>
+    <string name="volume_stream_call">Panggilan</string>
+    <string name="lock_admin_label">Kunci HyprConnect</string>
+    <string name="lock_admin_explanation">Memungkinkan desktop yang terhubung mengunci HP ini dari HyprConnect. Hanya mengunci, tidak ada yang lain.</string>
+    <string name="input_receiver_label">Penerima masukan HyprConnect</string>
+    <string name="input_receiver_description">Memungkinkan desktop yang terhubung mengendalikan HP ini dengan keyboard dan mouse-nya lewat HyprConnect. Masukan hanya diterapkan saat desktop yang terhubung mengirimnya.</string>
 </resources>

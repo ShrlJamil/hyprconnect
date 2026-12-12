@@ -10,11 +10,18 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 
 /// Reads this phone's notifications and media sessions and hands
@@ -29,11 +36,12 @@ import java.util.UUID
 /// on its own after a reboot, which also makes it a second path
 /// that revives the Flutter engine without the UI ever opening.
 ///
-/// Notification icons and album art are not published yet: the
-/// daemon accepts both as packet payloads, but wiring the payload
-/// channel for them is a separate step. Everything else the
-/// daemon reads (title, text, actions, reply id, player state)
-/// is sent.
+/// Notification icons ride along as packet payloads with a
+/// payloadHash (MD5 of the PNG), exactly like the stock app;
+/// the Dart side strips the internal icon bytes and package
+/// name before the packet goes on the wire. Album art is
+/// published as an albumArtUrl the desktop pulls back with a
+/// kdeconnect.mpris.request, answered from the cache here.
 class NotificationSyncService : NotificationListenerService() {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -52,6 +60,12 @@ class NotificationSyncService : NotificationListenerService() {
     /// which is what the desktop panel shows in its picker).
     private val controllers = LinkedHashMap<String, MediaController>()
     private val callbacks = HashMap<String, MediaController.Callback>()
+
+    /// Album art by the albumArtUrl published for it, plus the
+    /// last cache key per player so unchanged art is not
+    /// re-encoded on every playback-state update.
+    private val artByUrl = LinkedHashMap<String, ByteArray>()
+    private val artKeyByPlayer = HashMap<String, Pair<String, String>>()
 
     private var sessionManager: MediaSessionManager? = null
     private val sessionsListener =
@@ -123,6 +137,18 @@ class NotificationSyncService : NotificationListenerService() {
             "phoneNotification",
             mapOf("id" to id, "isCancel" to true),
         )
+    }
+
+    /// Dismiss one of this phone's notifications by its wire
+    /// id (the status-bar key), because the user dismissed
+    /// the mirrored copy on the desktop.
+    fun dismiss(id: String): Boolean {
+        return try {
+            cancelNotification(id)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /// Our own notifications (keep-alive, pairing) never leave the
@@ -198,7 +224,80 @@ class NotificationSyncService : NotificationListenerService() {
         body["silent"] = silent || lowImportance
         if (actions.isNotEmpty()) body["actions"] = actions
         if (replyId != null) body["requestReplyId"] = replyId
+        // Internal fields for the Dart side, stripped before the
+        // wire: the package drives the per-app filter, the icon
+        // bytes become the packet payload. payloadHash (MD5 of
+        // the PNG) is a wire field, always sent like the stock
+        // app sends it, so a desktop that caches icons by hash
+        // can tell whether it already has this one.
+        body["_package"] = sbn.packageName
+        val iconPng = iconPng(sbn)
+        if (iconPng != null) {
+            body["payloadHash"] = md5Hex(iconPng)
+            body["_iconPng"] = iconPng
+        }
         return body
+    }
+
+    /// The app icon for one notification as PNG bytes, capped
+    /// at 128 pixels: the notification's large icon when it has
+    /// one, else its small icon, else the app's launcher icon.
+    private fun iconPng(sbn: StatusBarNotification): ByteArray? {
+        @Suppress("DEPRECATION")
+        val largeBitmap = sbn.notification.largeIcon
+        val bitmap: Bitmap? = if (largeBitmap != null) {
+            scaleBitmap(largeBitmap, 128)
+        } else {
+            val drawable: Drawable? = try {
+                sbn.notification.smallIcon?.loadDrawable(this)
+                    ?: packageManager.getApplicationIcon(sbn.packageName)
+            } catch (_: Exception) {
+                null
+            }
+            drawable?.let { drawableToBitmap(it, 128) }
+        }
+        if (bitmap == null) return null
+        val out = ByteArrayOutputStream()
+        return if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+            out.toByteArray()
+        } else {
+            null
+        }
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, maxSize: Int): Bitmap? {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            return scaleBitmap(drawable.bitmap, maxSize)
+        }
+        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: maxSize
+        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: maxSize
+        val scale = minOf(1f, maxSize.toFloat() / maxOf(width, height))
+        val bitmap = Bitmap.createBitmap(
+            maxOf(1, (width * scale).toInt()),
+            maxOf(1, (height * scale).toInt()),
+            Bitmap.Config.ARGB_8888,
+        )
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return bitmap
+    }
+
+    private fun scaleBitmap(bitmap: Bitmap, maxSize: Int): Bitmap {
+        val largest = maxOf(bitmap.width, bitmap.height)
+        if (largest <= maxSize) return bitmap
+        val scale = maxSize.toFloat() / largest
+        return Bitmap.createScaledBitmap(
+            bitmap,
+            maxOf(1, (bitmap.width * scale).toInt()),
+            maxOf(1, (bitmap.height * scale).toInt()),
+            true,
+        )
+    }
+
+    private fun md5Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("MD5").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     /// Every notification currently in the shade, as a silent
@@ -392,9 +491,104 @@ class NotificationSyncService : NotificationListenerService() {
             "canGoPrevious" to
                 (actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L),
             "canSeek" to (actions and PlaybackState.ACTION_SEEK_TO != 0L),
-            "albumArtUrl" to "",
+            "albumArtUrl" to albumArtUrl(name, metadata, title, album),
         )
     }
+
+    /// The albumArtUrl published for one player: a stable
+    /// file:// style name derived from the art hash, answered
+    /// from the cache when the desktop pulls it. Empty when the
+    /// session carries no art. The bytes are encoded once per
+    /// track, not on every state update.
+    private fun albumArtUrl(
+        player: String,
+        metadata: MediaMetadata?,
+        title: String,
+        album: String,
+    ): String {
+        if (metadata == null) return ""
+        val uri = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+        val key = "$title|$album|${uri ?: ""}"
+        artKeyByPlayer[player]?.let { (oldKey, oldUrl) ->
+            if (oldKey == key) return oldUrl
+        }
+        val bitmap0 = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        if (bitmap0 == null && uri != null &&
+            (uri.startsWith("http://") || uri.startsWith("https://"))
+        ) {
+            artKeyByPlayer[player] = key to uri
+            return uri
+        }
+        val bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val bytes: ByteArray? = when {
+            bitmap != null -> {
+                val out = ByteArrayOutputStream()
+                if (scaleBitmap(bitmap, 512)
+                        .compress(Bitmap.CompressFormat.JPEG, 85, out)
+                ) {
+                    out.toByteArray()
+                } else {
+                    null
+                }
+            }
+            !uri.isNullOrEmpty() -> readArtUri(uri)
+            else -> null
+        }
+        if (bytes == null || bytes.isEmpty() || bytes.size > 8_000_000) {
+            artKeyByPlayer.remove(player)
+            return ""
+        }
+        val url = "file:///hyprconnect/album-art/${md5Hex(bytes)}.jpg"
+        artByUrl[url] = bytes
+        while (artByUrl.size > 8) {
+            artByUrl.remove(artByUrl.keys.first())
+        }
+        artKeyByPlayer[player] = key to url
+        return url
+    }
+
+    /// Art that only exists as a URI (content:// from the
+    /// player, or a remote http(s) cover). Read with a size cap;
+    /// any failure simply means no art is published.
+    fun readArtUri(uri: String): ByteArray? {
+        return try {
+            val stream = if (uri.startsWith("http://") ||
+                uri.startsWith("https://")
+            ) {
+                java.net.URL(uri).openStream()
+            } else {
+                contentResolver.openInputStream(Uri.parse(uri))
+            } ?: return null
+            stream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > 8_000_000) return null
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /// Art bytes for a desktop pull of [albumArtUrl], or null
+    /// when that art is no longer cached.
+    fun albumArtBytes(albumArtUrl: String): ByteArray? =
+        artByUrl[albumArtUrl] ?: readArtUri(albumArtUrl)?.also {
+            artByUrl[albumArtUrl] = it
+        }
 
     /// Player list plus every player's state: the snapshot the
     /// Dart side sends when a desktop connects or asks.

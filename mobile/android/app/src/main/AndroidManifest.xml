@@ -19,6 +19,36 @@
          runtime: lets the embedded SFTP server serve the
          shared storage to a paired desktop. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Find my phone: vibration, flashlight blink, and the
+         full-screen stop surface over the lock screen. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FLASHLIGHT" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Connectivity report: cellular signal strength and
+         network type for the desktop. Runtime permission,
+         asked from the plugin settings. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Trusted networks: Android only reveals the Wi-Fi SSID
+         with location permission. Asked from the trusted
+         networks settings, never at startup. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Bluetooth transport (off by default, settings switch):
+         RFCOMM to bonded devices. No location is derived from
+         scans; this app never scans. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
     <application
         android:label="HyprConnect"
         android:name="${applicationName}"
@@ -46,7 +76,42 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Android share sheet: text, links, images, and
+                 any other file, single or multiple, like the
+                 stock KDE Connect app. -->
+            <intent-filter android:label="HyprConnect">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="HyprConnect">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter android:label="HyprConnect">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter android:label="HyprConnect">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
+        <!-- Full-screen stop surface for the find-my-phone ring. -->
+        <activity
+            android:name=".FindMyPhoneActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <receiver
+            android:name=".FindMyPhoneStopReceiver"
+            android:exported="false" />
         <service
             android:name=".KeepAliveService"
             android:exported="false"
@@ -74,6 +139,56 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Action buttons of the mirrored desktop-player media
+             notification; explicit intents from our own
+             PendingIntents only. -->
+        <receiver
+            android:name=".RemoteMediaReceiver"
+            android:exported="false" />
+        <!-- Swipe-away of a desktop notification shown on this
+             phone, so the dismissal syncs back. -->
+        <receiver
+            android:name=".DesktopNotificationReceiver"
+            android:exported="false" />
+        <!-- Device admin for the lock plugin: only force-lock,
+             granted by the user on the system page. -->
+        <receiver
+            android:name=".LockAdminReceiver"
+            android:exported="true"
+            android:label="@string/lock_admin_label"
+            android:description="@string/lock_admin_explanation"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+        <!-- Photo plugin: hosts the system camera intent and
+             hands the captured file back to Dart. No CAMERA
+             permission; the camera app does the capturing. -->
+        <activity
+            android:name=".PhotoCaptureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Shared-input receiver: applies a paired desktop's
+             keyboard and mouse as gestures and text. Bound by
+             the system only after the user enables it under
+             Accessibility settings. -->
+        <service
+            android:name=".InputReceiverService"
+            android:label="@string/input_receiver_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service" />
+        </service>
         <!-- Shares the downloaded update APK with the system
              package installer. -->
         <provider
@@ -100,6 +215,15 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Lets the notification filter list launchable apps. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Lets the photo plugin find a camera app. -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
     </queries>
 </manifest>

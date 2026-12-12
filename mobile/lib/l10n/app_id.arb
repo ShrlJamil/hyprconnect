@@ -139,7 +139,7 @@
   "pluginMprisDesc": "Putar, jeda, dan ganti lagu di desktop.",
   "pluginMprisTile": "Kendali multimedia",
   "pluginNotification": "Notifikasi",
-  "pluginNotificationDesc": "Tampilkan notifikasi desktop di HP.",
+  "pluginNotificationDesc": "Tampilkan notifikasi HP ini di desktop.",
   "pluginPresenter": "Presentation remote",
   "pluginPresenterDesc": "Kendalikan presentasi dan arahkan pointer.",
   "pluginPresenterTile": "Presentation remote",
@@ -212,7 +212,6 @@
   "tapNone": "Tidak ada",
   "tapRight": "Klik kanan",
   "textToTypeLabel": "Teks yang akan diketik di desktop",
-  "thisDevice": "Perangkat ini",
   "touchpadHint": "Geser satu jari di layar untuk menggerakkan kursor mouse. Ketuk untuk klik, dan gunakan dua atau tiga jari untuk tombol kanan dan tengah. Gunakan 2 jari untuk menggulir. Ketuk dua kali untuk drag and drop. Tetikus giroskop dapat diaktifkan dari pengaturan masukan jarak jauh",
   "typeFieldHint": "Huruf yang diketik langsung terkirim",
   "typeHere": "Ketik di sini",
@@ -313,5 +312,116 @@
   "notificationAccessBody": "Memungkinkan HyprConnect menampilkan notifikasi HP ini di desktopmu dan membiarkan desktop mengendalikan musik yang berputar di sini.",
   "notificationAccessGranted": "Sudah diberikan. Notifikasi dan musik dari HP ini bisa sampai ke desktopmu.",
   "notificationAccessMissing": "Belum diberikan. Tanpa akses ini, notifikasi dan musik dari HP ini tidak bisa sampai ke desktopmu.",
-  "notificationAccessOpen": "Buka"
+  "notificationAccessOpen": "Buka",
+  "shareTitle": "Kirim ke perangkat",
+  "shareChooseDevice": "Pilih tujuannya.",
+  "shareNoDevice": "Tidak ada perangkat terhubung saat ini. Hubungkan desktop dulu, lalu bagikan lagi.",
+  "shareSent": "Terkirim ke {device}",
+  "@shareSent": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "shareFailed": "Gagal mengirim ke {device}",
+  "@shareFailed": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "shareFilesCount": "{count} berkas",
+  "@shareFilesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifFilterTitle": "Filter notifikasi",
+  "notifFilterTileBody": "Pilih aplikasi yang boleh menampilkan notifikasi di desktopmu",
+  "notifFilterBody": "Filter ini berlaku untuk semua desktop yang terhubung. Pilih mode, lalu nyalakan atau matikan aplikasi di bawah.",
+  "notifFilterAll": "Semua aplikasi",
+  "notifFilterBlock": "Blokir aplikasi terpilih",
+  "notifFilterAllow": "Hanya aplikasi terpilih",
+  "notifFilterSearch": "Cari aplikasi",
+  "notifFilterEmpty": "Belum ada aplikasi. Aplikasi muncul di sini setelah terpasang atau setelah mengirim notifikasi.",
+  "pluginReceiveNotifications": "Terima notifikasi",
+  "pluginReceiveNotificationsDesc": "Tampilkan notifikasi desktop di HP ini.",
+  "pluginFindThisDevice": "Cari perangkat ini",
+  "pluginFindThisDeviceDesc": "Bunyikan desktop dari HP ini.",
+  "pluginFindThisDeviceTile": "Bunyikan Desktop",
+  "pluginLockDevice": "Kunci perangkat",
+  "pluginLockDeviceDesc": "Kunci desktop dari HP ini, dan izinkan desktop mengunci HP ini.",
+  "pluginLockDeviceTile": "Kunci Desktop",
+  "pluginConnectivityReport": "Laporan konektivitas",
+  "pluginConnectivityReportDesc": "Bagikan kekuatan sinyal seluler dan jenis jaringan ke desktop.",
+  "ringDesktopSent": "Membunyikan desktop.",
+  "lockDesktopSent": "Permintaan kunci dikirim ke desktop.",
+  "lockAdminTitle": "Izinkan desktop mengunci HP ini",
+  "lockAdminGranted": "Admin perangkat aktif. Desktop bisa mengunci HP ini.",
+  "lockAdminMissing": "Perlu admin perangkat, diberikan di halaman sistem. Hanya mengunci yang diizinkan.",
+  "lockAdminButton": "Buka pengaturan admin perangkat",
+  "connectivityPermTitle": "Izin status telepon",
+  "connectivityPermGranted": "Diberikan. Sinyal dan jenis jaringan dibagikan.",
+  "connectivityPermMissing": "Diperlukan untuk membaca kekuatan sinyal seluler dan jenis jaringan.",
+  "connectivityPermButton": "Berikan izin",
+  "sftpRootsTitle": "Folder bersama",
+  "sftpRootsHint": "Penyimpanan internal dan kartu SD dibagikan otomatis. Tambahkan folder untuk membagikannya sebagai root tersendiri di desktop.",
+  "sftpAddFolder": "Tambah folder",
+  "sftpRemoveFolder": "Hapus",
+  "pluginPhoto": "Foto",
+  "pluginPhotoDesc": "Izinkan desktop membuka kamera HP ini dan menerima fotonya.",
+  "pluginPhotoTile": "Ambil Foto",
+  "pluginShareInput": "Berbagi perangkat masukan",
+  "pluginShareInputDesc": "Izinkan desktop mengendalikan HP ini dengan keyboard dan mouse-nya.",
+  "pluginShareInputTile": "Masukan Desktop",
+  "photoSent": "Foto terkirim.",
+  "photoFailed": "Foto tidak terkirim.",
+  "accessibilityTitle": "Penerima masukan (aksesibilitas)",
+  "accessibilityGranted": "Aktif. Desktop yang terhubung bisa mengendalikan HP ini.",
+  "accessibilityMissing": "Diperlukan sebelum desktop bisa mengendalikan HP ini. Aktifkan HyprConnect di Aksesibilitas.",
+  "accessibilityButton": "Buka pengaturan aksesibilitas",
+  "batch3Title": "Jaringan dan Bluetooth",
+  "batch3Body": "Jaringan terpercaya dan transport Bluetooth",
+  "trustedNetworksTitle": "Jaringan terpercaya",
+  "trustedNetworksBody": "Hanya terhubung dan mengumumkan diri di jaringan Wi-Fi yang terdaftar di sini. Di jaringan lain HP ini diam terhadap perangkat yang terhubung.",
+  "trustedNetworksToggle": "Hanya pakai jaringan terpercaya",
+  "trustedCurrentSsid": "Jaringan saat ini: {ssid}",
+  "@trustedCurrentSsid": {
+    "placeholders": {
+      "ssid": {
+        "type": "String"
+      }
+    }
+  },
+  "trustedSsidUnknown": "Jaringan saat ini: tidak diketahui",
+  "trustedAddCurrent": "Percayai jaringan saat ini",
+  "trustedAddManual": "Tambah jaringan dengan nama",
+  "trustedSsidHint": "Nama Wi-Fi (SSID)",
+  "trustedLocationMissing": "Android hanya menunjukkan nama Wi-Fi dengan izin lokasi. Tanpa izin itu jaringan saat ini terbaca tidak diketahui dan tetap terblokir selama jaringan terpercaya aktif.",
+  "trustedLocationButton": "Berikan izin lokasi",
+  "bluetoothTitle": "Bluetooth",
+  "bluetoothBody": "Transport Bluetooth KDE Connect (RFCOMM). Pertukaran identitas berjalan; lalu lintas plugin untuk sekarang masih perlu Wi-Fi.",
+  "bluetoothToggle": "Transport Bluetooth",
+  "bluetoothState": "Status: {state}",
+  "@bluetoothState": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "bluetoothBonded": "Perangkat terikat: {devices}",
+  "@bluetoothBonded": {
+    "placeholders": {
+      "devices": {
+        "type": "String"
+      }
+    }
+  },
+  "bluetoothConnectBonded": "Hubungkan ke perangkat terikat",
+  "bluetoothPermissionButton": "Berikan izin Bluetooth"
 }

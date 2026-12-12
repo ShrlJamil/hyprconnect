@@ -17,6 +17,12 @@ String pluginTitle(AppLocalizations l, String id) => switch (id) {
   'battery' => l.pluginBattery,
   'findmyphone' => l.pluginFindMyPhone,
   'runcommand' => l.pluginRunCommand,
+  'receivenotifications' => l.pluginReceiveNotifications,
+  'findthisdevice' => l.pluginFindThisDevice,
+  'lockdevice' => l.pluginLockDevice,
+  'connectivityreport' => l.pluginConnectivityReport,
+  'photo' => l.pluginPhoto,
+  'shareinputdevices' => l.pluginShareInput,
   _ => id,
 };
 
@@ -32,6 +38,12 @@ String pluginDescription(AppLocalizations l, String id) => switch (id) {
   'battery' => l.pluginBatteryDesc,
   'findmyphone' => l.pluginFindMyPhoneDesc,
   'runcommand' => l.pluginRunCommandDesc,
+  'receivenotifications' => l.pluginReceiveNotificationsDesc,
+  'findthisdevice' => l.pluginFindThisDeviceDesc,
+  'lockdevice' => l.pluginLockDeviceDesc,
+  'connectivityreport' => l.pluginConnectivityReportDesc,
+  'photo' => l.pluginPhotoDesc,
+  'shareinputdevices' => l.pluginShareInputDesc,
   _ => '',
 };
 
@@ -42,5 +54,9 @@ String pluginTileTitle(AppLocalizations l, String id) => switch (id) {
   'mpris' => l.pluginMprisTile,
   'remoteinput' => l.pluginRemoteInputTile,
   'runcommand' => l.pluginRunCommandTile,
+  'findthisdevice' => l.pluginFindThisDeviceTile,
+  'lockdevice' => l.pluginLockDeviceTile,
+  'photo' => l.pluginPhotoTile,
+  'shareinputdevices' => l.pluginShareInputTile,
   _ => pluginTitle(l, id),
 };

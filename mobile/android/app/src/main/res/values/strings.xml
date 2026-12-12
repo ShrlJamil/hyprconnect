@@ -6,4 +6,20 @@
     <string name="notif_channel_pairing">Pairing requests</string>
     <string name="pairing_notif_title">Pairing request</string>
     <string name="pairing_notif_text">%1$s wants to pair with this device</string>
+    <string name="notif_channel_remote_media">Desktop media</string>
+    <string name="notif_channel_findmyphone">Find my phone</string>
+    <string name="findmyphone_title">Find my phone</string>
+    <string name="findmyphone_text">Your phone is ringing. Tap to stop.</string>
+    <string name="findmyphone_text_from">%1$s is ringing this phone. Tap to stop.</string>
+    <string name="findmyphone_stop">Stop ringing</string>
+    <string name="notif_channel_desktop">Desktop notifications</string>
+    <string name="volume_stream_music">Media</string>
+    <string name="volume_stream_ring">Ring</string>
+    <string name="volume_stream_notification">Notifications</string>
+    <string name="volume_stream_alarm">Alarm</string>
+    <string name="volume_stream_call">Call</string>
+    <string name="lock_admin_label">HyprConnect lock</string>
+    <string name="lock_admin_explanation">Lets a paired desktop lock this phone from HyprConnect. Only locking is allowed, nothing else.</string>
+    <string name="input_receiver_label">HyprConnect input receiver</string>
+    <string name="input_receiver_description">Lets a paired desktop control this phone with its keyboard and mouse through HyprConnect. Input is only applied while a paired desktop sends it.</string>
 </resources>

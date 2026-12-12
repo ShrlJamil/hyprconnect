@@ -139,7 +139,7 @@
   "pluginMprisDesc": "Play, pause, and switch tracks on the desktop.",
   "pluginMprisTile": "Multimedia control",
   "pluginNotification": "Notifications",
-  "pluginNotificationDesc": "Show desktop notifications on this phone.",
+  "pluginNotificationDesc": "Show this phone's notifications on the desktop.",
   "pluginPresenter": "Presentation remote",
   "pluginPresenterDesc": "Control presentations and point with the pointer.",
   "pluginPresenterTile": "Presentation remote",
@@ -212,7 +212,6 @@
   "tapNone": "None",
   "tapRight": "Right click",
   "textToTypeLabel": "Text to type on the desktop",
-  "thisDevice": "This device",
   "touchpadHint": "Drag one finger on the screen to move the mouse cursor. Tap to click, and use two or three fingers for the right and middle buttons. Use 2 fingers to scroll. Double tap to drag and drop. The gyroscope mouse can be enabled from the remote input settings",
   "typeFieldHint": "Typed characters are sent immediately",
   "typeHere": "Type here",
@@ -313,5 +312,116 @@
   "notificationAccessBody": "Lets HyprConnect show this phone's notifications on your desktop and let the desktop control music playing here.",
   "notificationAccessGranted": "Granted. Notifications and music from this phone can reach your desktop.",
   "notificationAccessMissing": "Not granted yet. Without it, notifications and music from this phone cannot reach your desktop.",
-  "notificationAccessOpen": "Open"
+  "notificationAccessOpen": "Open",
+  "shareTitle": "Send to device",
+  "shareChooseDevice": "Choose where this goes.",
+  "shareNoDevice": "No paired device is connected right now. Connect a desktop first, then share again.",
+  "shareSent": "Sent to {device}",
+  "@shareSent": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "shareFailed": "Could not send to {device}",
+  "@shareFailed": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "shareFilesCount": "{count} file(s)",
+  "@shareFilesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifFilterTitle": "Notification filter",
+  "notifFilterTileBody": "Choose which apps may show notifications on your desktop",
+  "notifFilterBody": "This filter applies to every paired desktop. Pick a mode, then switch apps on or off below.",
+  "notifFilterAll": "All apps",
+  "notifFilterBlock": "Block selected apps",
+  "notifFilterAllow": "Only selected apps",
+  "notifFilterSearch": "Search apps",
+  "notifFilterEmpty": "No apps found yet. Apps appear here once installed or once they send a notification.",
+  "pluginReceiveNotifications": "Receive notifications",
+  "pluginReceiveNotificationsDesc": "Show desktop notifications on this phone.",
+  "pluginFindThisDevice": "Find this device",
+  "pluginFindThisDeviceDesc": "Ring the desktop from this phone.",
+  "pluginFindThisDeviceTile": "Ring Desktop",
+  "pluginLockDevice": "Lock device",
+  "pluginLockDeviceDesc": "Lock the desktop from this phone, and let the desktop lock this phone.",
+  "pluginLockDeviceTile": "Lock Desktop",
+  "pluginConnectivityReport": "Connectivity report",
+  "pluginConnectivityReportDesc": "Share cellular signal strength and network type with the desktop.",
+  "ringDesktopSent": "Ringing the desktop.",
+  "lockDesktopSent": "Lock requested on the desktop.",
+  "lockAdminTitle": "Allow the desktop to lock this phone",
+  "lockAdminGranted": "Device admin is on. The desktop can lock this phone.",
+  "lockAdminMissing": "Needs device admin, granted on the system page. Only locking is allowed.",
+  "lockAdminButton": "Open device admin settings",
+  "connectivityPermTitle": "Phone state permission",
+  "connectivityPermGranted": "Granted. Signal and network type are shared.",
+  "connectivityPermMissing": "Needed to read cellular signal strength and network type.",
+  "connectivityPermButton": "Grant permission",
+  "sftpRootsTitle": "Shared folders",
+  "sftpRootsHint": "Internal storage and the SD card are shared automatically. Add a folder to share it as its own root on the desktop.",
+  "sftpAddFolder": "Add folder",
+  "sftpRemoveFolder": "Remove",
+  "pluginPhoto": "Photo",
+  "pluginPhotoDesc": "Let the desktop open this phone's camera and receive the photo.",
+  "pluginPhotoTile": "Take Photo",
+  "pluginShareInput": "Share input devices",
+  "pluginShareInputDesc": "Let the desktop control this phone with its keyboard and mouse.",
+  "pluginShareInputTile": "Desktop Input",
+  "photoSent": "Photo sent.",
+  "photoFailed": "Photo was not sent.",
+  "accessibilityTitle": "Input receiver (accessibility)",
+  "accessibilityGranted": "Enabled. A paired desktop can control this phone.",
+  "accessibilityMissing": "Needed before a desktop can control this phone. Enable HyprConnect under Accessibility.",
+  "accessibilityButton": "Open accessibility settings",
+  "batch3Title": "Networks and Bluetooth",
+  "batch3Body": "Trusted networks and the Bluetooth transport",
+  "trustedNetworksTitle": "Trusted networks",
+  "trustedNetworksBody": "Only connect and advertise on the Wi-Fi networks listed here. On any other network this phone stays silent to paired devices.",
+  "trustedNetworksToggle": "Only use trusted networks",
+  "trustedCurrentSsid": "Current network: {ssid}",
+  "@trustedCurrentSsid": {
+    "placeholders": {
+      "ssid": {
+        "type": "String"
+      }
+    }
+  },
+  "trustedSsidUnknown": "Current network: unknown",
+  "trustedAddCurrent": "Trust current network",
+  "trustedAddManual": "Add network by name",
+  "trustedSsidHint": "Wi-Fi name (SSID)",
+  "trustedLocationMissing": "Android only reveals the Wi-Fi name with location permission. Without it the current network reads as unknown and stays blocked while trusted networks are on.",
+  "trustedLocationButton": "Grant location permission",
+  "bluetoothTitle": "Bluetooth",
+  "bluetoothBody": "KDE Connect Bluetooth transport (RFCOMM). Identity exchange works; plugin traffic still needs Wi-Fi for now.",
+  "bluetoothToggle": "Bluetooth transport",
+  "bluetoothState": "State: {state}",
+  "@bluetoothState": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "bluetoothBonded": "Bonded devices: {devices}",
+  "@bluetoothBonded": {
+    "placeholders": {
+      "devices": {
+        "type": "String"
+      }
+    }
+  },
+  "bluetoothConnectBonded": "Connect to bonded device",
+  "bluetoothPermissionButton": "Grant Bluetooth permission"
 }

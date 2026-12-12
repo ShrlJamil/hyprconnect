@@ -88,6 +88,37 @@ class NativeBridge {
   /// kdeconnect.mpris state packet.
   static void Function(Map<String, dynamic> body)? onPhoneMediaState;
 
+  /// A transport command from the system media controls for the
+  /// mirrored desktop player: Play, Pause, PlayPause, Next,
+  /// Previous, Stop, SeekTo (value in milliseconds) or
+  /// SetVolume (value 0..100). Owned by AppState, which routes
+  /// it to the mirrored device.
+  static void Function(String action, int value)? onRemoteMediaControl;
+
+  /// Content arrived through the Android share sheet: a map
+  /// with optional "text" and "files" (a list of {path, name,
+  /// size} maps for copies staged in the app cache). Owned by
+  /// AppState, which asks the user for a target device.
+  static void Function(Map<String, dynamic> share)? onShareIntent;
+
+  /// This phone's volume changed on the phone itself; AppState
+  /// republishes the sinks to paired desktops.
+  static void Function()? onPhoneVolumeChanged;
+
+  /// A desktop notification shown on this phone was swiped
+  /// away; AppState syncs the dismissal to the desktop.
+  static void Function(String id)? onDesktopNotificationDismissed;
+
+  /// Cellular signal or network type changed; AppState sends
+  /// a throttled connectivity report.
+  static void Function()? onConnectivityChanged;
+
+  /// A Bluetooth peer exchanged identity packets with this
+  /// phone; the argument is its device name. Owned by AppState,
+  /// which only logs it: plugin traffic is not routed over
+  /// Bluetooth yet.
+  static void Function(String deviceName)? onBluetoothIdentity;
+
   static bool _handlerRegistered = false;
 
   static void _ensureHandler() {
@@ -114,6 +145,33 @@ class NativeBridge {
           final args = call.arguments;
           if (args is Map) {
             onPhoneMediaState?.call(args.cast<String, dynamic>());
+          }
+        case 'shareIntent':
+          final args = call.arguments;
+          if (args is Map) {
+            onShareIntent?.call(args.cast<String, dynamic>());
+          }
+        case 'phoneVolumeChanged':
+          onPhoneVolumeChanged?.call();
+        case 'desktopNotificationDismissed':
+          final args = call.arguments;
+          if (args is Map) {
+            onDesktopNotificationDismissed?.call(args['id'] as String? ?? '');
+          }
+        case 'connectivityChanged':
+          onConnectivityChanged?.call();
+        case 'bluetoothIdentity':
+          final args = call.arguments;
+          if (args is Map) {
+            onBluetoothIdentity?.call(args['deviceName'] as String? ?? '');
+          }
+        case 'remoteMediaControl':
+          final args = call.arguments;
+          if (args is Map) {
+            onRemoteMediaControl?.call(
+              args['action'] as String? ?? '',
+              (args['value'] as num?)?.toInt() ?? 0,
+            );
           }
       }
       return null;
@@ -371,6 +429,19 @@ class NativeBridge {
     }
   }
 
+  /// Mirror one desktop player's state into the local Android
+  /// media session behind the system media controls (Control
+  /// Center tile, lock screen), or clear the session with null
+  /// when no desktop player should be shown.
+  static Future<void> updateRemoteMediaSession(
+    Map<String, dynamic>? state,
+  ) async {
+    _ensureHandler();
+    try {
+      await _channel.invokeMethod<void>('updateRemoteMedia', state);
+    } catch (_) {}
+  }
+
   /// Fire one action button of a phone notification, clicked
   /// on the desktop.
   static Future<bool> notificationAction({
@@ -399,6 +470,336 @@ class NativeBridge {
             'requestReplyId': requestReplyId,
             'message': message,
           }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Ring this phone loudly (alarm stream, vibration,
+  /// flashlight) for a kdeconnect.findmyphone.request. Stops on
+  /// user tap or after about thirty seconds, natively.
+  static Future<void> ringPhone(String deviceName) async {
+    try {
+      await _channel.invokeMethod<void>('ringPhone', {
+        'deviceName': deviceName,
+      });
+    } catch (_) {}
+  }
+
+  /// Launchable installed apps as {package, label} maps, for
+  /// the notification filter list. Empty when unavailable.
+  static Future<List<Map<String, dynamic>>> launcherApps() async {
+    try {
+      final list = await _channel.invokeMethod<List<dynamic>>('launcherApps');
+      return [
+        for (final entry in list ?? const [])
+          if (entry is Map) entry.cast<String, dynamic>(),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// The default name for a fresh identity: the user's
+  /// device name, else the phone model. Null when the
+  /// platform does not answer.
+  static Future<String?> defaultDeviceName() async {
+    try {
+      final name = await _channel.invokeMethod<String>('defaultDeviceName');
+      return (name == null || name.trim().isEmpty) ? null : name.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// This phone's volume streams as kdeconnect.systemvolume
+  /// sink maps ({name, description, volume, maxVolume, muted,
+  /// enabled}), volume in stream steps.
+  static Future<List<Map<String, dynamic>>> phoneSinks() async {
+    _ensureHandler();
+    try {
+      final list = await _channel.invokeMethod<List<dynamic>>('phoneSinks');
+      return [
+        for (final entry in list ?? const [])
+          if (entry is Map) entry.cast<String, dynamic>(),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Apply a desktop volume request to one phone stream;
+  /// returns the sink's new state, or null.
+  static Future<Map<String, dynamic>?> setPhoneSink({
+    required String name,
+    int? volume,
+    bool? muted,
+  }) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'setPhoneSink',
+        {'name': name, 'volume': volume, 'muted': muted},
+      );
+      return raw?.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Post a desktop notification on this phone
+  /// (receivenotifications).
+  static Future<void> showDesktopNotification({
+    required String id,
+    required String appName,
+    required String title,
+    required String text,
+  }) async {
+    _ensureHandler();
+    try {
+      await _channel.invokeMethod<void>('showDesktopNotification', {
+        'id': id,
+        'appName': appName,
+        'title': title,
+        'text': text,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> cancelDesktopNotification(String id) async {
+    try {
+      await _channel.invokeMethod<void>('cancelDesktopNotification', {
+        'id': id,
+      });
+    } catch (_) {}
+  }
+
+  /// Dismiss one of this phone's own notifications by wire
+  /// id, because its desktop mirror was dismissed.
+  static Future<bool> dismissPhoneNotification(String id) async {
+    try {
+      return await _channel.invokeMethod<bool>('dismissPhoneNotification', {
+            'id': id,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// {adminActive, locked} for the lock plugin.
+  static Future<Map<String, dynamic>> lockStatus() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'lockStatus',
+      );
+      return raw?.cast<String, dynamic>() ?? const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static Future<void> openLockAdminSettings() async {
+    try {
+      await _channel.invokeMethod<void>('openLockAdminSettings');
+    } catch (_) {}
+  }
+
+  static Future<bool> lockPhone() async {
+    try {
+      return await _channel.invokeMethod<bool>('lockPhone') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// {permission, signalStrengths} in the KDE
+  /// connectivity_report shape.
+  static Future<Map<String, dynamic>> connectivityReport() async {
+    _ensureHandler();
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'connectivityReport',
+      );
+      return raw?.cast<String, dynamic>() ?? const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static Future<bool> requestPhoneStatePermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestPhoneStatePermission') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// SFTP roots: {volumes: [{name, path, primary, removable}],
+  /// custom: [{name, uri, path}]}.
+  static Future<Map<String, dynamic>> sftpRoots() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'sftpRoots',
+      );
+      return raw?.cast<String, dynamic>() ?? const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Open the system folder picker for a new SFTP root;
+  /// returns the stored {name, uri, path}, or null when the
+  /// user cancelled.
+  static Future<Map<String, dynamic>?> pickSftpRoot() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'pickSftpRoot',
+      );
+      return raw?.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> removeSftpRoot(String uri) async {
+    try {
+      await _channel.invokeMethod<void>('removeSftpRoot', {'uri': uri});
+    } catch (_) {}
+  }
+
+  /// Album-art bytes for one phone player and the albumArtUrl
+  /// it published, answering a desktop art pull. Null when the
+  /// art is gone (track changed) or cannot be read.
+  static Future<Uint8List?> albumArtBytes({
+    required String player,
+    required String albumArtUrl,
+  }) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>('albumArt', {
+        'player': player,
+        'albumArtUrl': albumArtUrl,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---- Batch 3 ------------------------------------------------
+
+  /// Take a photo with the system camera app; returns the
+  /// captured file's path, or null when cancelled or no camera
+  /// app answered. No CAMERA permission is involved.
+  static Future<String?> capturePhoto() async {
+    try {
+      return await _channel.invokeMethod<String>('capturePhoto');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Apply one desktop mousepad packet body through the
+  /// accessibility input receiver. False when the service is
+  /// not enabled or the body cannot be applied.
+  static Future<bool> remoteInput(Map<String, dynamic> body) async {
+    try {
+      return await _channel.invokeMethod<bool>('remoteInput', {
+            'body': body,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// {enabled, running} for the accessibility input receiver.
+  static Future<Map<String, dynamic>> accessibilityStatus() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'accessibilityStatus',
+      );
+      return raw?.cast<String, dynamic>() ?? const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static Future<void> openAccessibilitySettings() async {
+    try {
+      await _channel.invokeMethod<void>('openAccessibilitySettings');
+    } catch (_) {}
+  }
+
+  /// {ssid, hasLocationPermission}: the current Wi-Fi SSID, or
+  /// null when unknown (not on Wi-Fi, or location permission
+  /// missing, which Android requires to reveal the SSID).
+  static Future<Map<String, dynamic>> currentSsid() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'currentSsid',
+      );
+      return raw?.cast<String, dynamic>() ?? const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static Future<bool> requestLocationPermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestLocationPermission') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// {state, supported, adapterEnabled, hasPermission, bonded}.
+  static Future<Map<String, dynamic>> bluetoothStatus() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'bluetoothStatus',
+      );
+      return raw?.cast<String, dynamic>() ?? const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Start listening for KDE Connect Bluetooth connections and
+  /// exchange identities. [identityLine] is this phone's
+  /// identity packet as one JSON line.
+  static Future<String?> bluetoothStart(String identityLine) async {
+    _ensureHandler();
+    try {
+      return await _channel.invokeMethod<String>('bluetoothStart', {
+        'identity': identityLine,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<String?> bluetoothConnectBonded(String identityLine) async {
+    _ensureHandler();
+    try {
+      return await _channel.invokeMethod<String>('bluetoothConnectBonded', {
+        'identity': identityLine,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> bluetoothStop() async {
+    try {
+      await _channel.invokeMethod<void>('bluetoothStop');
+    } catch (_) {}
+  }
+
+  static Future<bool> requestBluetoothPermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestBluetoothPermission') ??
           false;
     } catch (_) {
       return false;

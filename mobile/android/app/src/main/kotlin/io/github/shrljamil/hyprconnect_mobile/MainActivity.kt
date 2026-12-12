@@ -2,6 +2,7 @@ package io.github.shrljamil.hyprconnect_mobile
 
 import android.Manifest
 import android.os.Build
+import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
@@ -13,7 +14,20 @@ import io.flutter.embedding.engine.FlutterEngine
 /// and closing the activity must not destroy it: the connection
 /// lives in the engine, not in this window.
 class MainActivity : FlutterActivity() {
+    companion object {
+        /// The live activity, for flows that need one (the
+        /// document-tree picker, runtime permissions). The
+        /// engine outlives the activity; this reference does not.
+        @Volatile
+        var instance: MainActivity? = null
+        const val REQUEST_SFTP_ROOT = 2001
+        const val REQUEST_PHONE_STATE = 2002
+        const val REQUEST_LOCATION = 2003
+        const val REQUEST_BLUETOOTH = 2004
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        instance = this
         // The cached engine must exist before the activity
         // delegate looks it up during super.onCreate; an activity
         // launched into a fresh process creates it here, an
@@ -27,6 +41,26 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
+        NativeBridge.handleShareIntent(this, intent)
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_SFTP_ROOT) {
+            NativeBridge.onSftpRootPicked(resultCode, data)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        NativeBridge.handleShareIntent(this, intent)
     }
 
     /// While the presentation remote is open it claims the

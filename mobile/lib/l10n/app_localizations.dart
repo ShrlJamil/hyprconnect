@@ -623,7 +623,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginNotificationDesc.
   ///
   /// In en, this message translates to:
-  /// **'Show desktop notifications on this phone.'**
+  /// **'Show this phone\'s notifications on the desktop.'**
   String get pluginNotificationDesc;
 
   /// No description provided for @pluginPresenter.
@@ -1411,6 +1411,420 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open'**
   String get notificationAccessOpen;
+
+  /// No description provided for @shareTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to device'**
+  String get shareTitle;
+
+  /// No description provided for @shareChooseDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose where this goes.'**
+  String get shareChooseDevice;
+
+  /// No description provided for @shareNoDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'No paired device is connected right now. Connect a desktop first, then share again.'**
+  String get shareNoDevice;
+
+  /// No description provided for @shareSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent to {device}'**
+  String shareSent(String device);
+
+  /// No description provided for @shareFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not send to {device}'**
+  String shareFailed(String device);
+
+  /// No description provided for @shareFilesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} file(s)'**
+  String shareFilesCount(int count);
+
+  /// No description provided for @notifFilterTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification filter'**
+  String get notifFilterTitle;
+
+  /// No description provided for @notifFilterTileBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which apps may show notifications on your desktop'**
+  String get notifFilterTileBody;
+
+  /// No description provided for @notifFilterBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This filter applies to every paired desktop. Pick a mode, then switch apps on or off below.'**
+  String get notifFilterBody;
+
+  /// No description provided for @notifFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All apps'**
+  String get notifFilterAll;
+
+  /// No description provided for @notifFilterBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Block selected apps'**
+  String get notifFilterBlock;
+
+  /// No description provided for @notifFilterAllow.
+  ///
+  /// In en, this message translates to:
+  /// **'Only selected apps'**
+  String get notifFilterAllow;
+
+  /// No description provided for @notifFilterSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search apps'**
+  String get notifFilterSearch;
+
+  /// No description provided for @notifFilterEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No apps found yet. Apps appear here once installed or once they send a notification.'**
+  String get notifFilterEmpty;
+
+  /// No description provided for @pluginReceiveNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Receive notifications'**
+  String get pluginReceiveNotifications;
+
+  /// No description provided for @pluginReceiveNotificationsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Show desktop notifications on this phone.'**
+  String get pluginReceiveNotificationsDesc;
+
+  /// No description provided for @pluginFindThisDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Find this device'**
+  String get pluginFindThisDevice;
+
+  /// No description provided for @pluginFindThisDeviceDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring the desktop from this phone.'**
+  String get pluginFindThisDeviceDesc;
+
+  /// No description provided for @pluginFindThisDeviceTile.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring Desktop'**
+  String get pluginFindThisDeviceTile;
+
+  /// No description provided for @pluginLockDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock device'**
+  String get pluginLockDevice;
+
+  /// No description provided for @pluginLockDeviceDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock the desktop from this phone, and let the desktop lock this phone.'**
+  String get pluginLockDeviceDesc;
+
+  /// No description provided for @pluginLockDeviceTile.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock Desktop'**
+  String get pluginLockDeviceTile;
+
+  /// No description provided for @pluginConnectivityReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Connectivity report'**
+  String get pluginConnectivityReport;
+
+  /// No description provided for @pluginConnectivityReportDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Share cellular signal strength and network type with the desktop.'**
+  String get pluginConnectivityReportDesc;
+
+  /// No description provided for @ringDesktopSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Ringing the desktop.'**
+  String get ringDesktopSent;
+
+  /// No description provided for @lockDesktopSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock requested on the desktop.'**
+  String get lockDesktopSent;
+
+  /// No description provided for @lockAdminTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow the desktop to lock this phone'**
+  String get lockAdminTitle;
+
+  /// No description provided for @lockAdminGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Device admin is on. The desktop can lock this phone.'**
+  String get lockAdminGranted;
+
+  /// No description provided for @lockAdminMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs device admin, granted on the system page. Only locking is allowed.'**
+  String get lockAdminMissing;
+
+  /// No description provided for @lockAdminButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Open device admin settings'**
+  String get lockAdminButton;
+
+  /// No description provided for @connectivityPermTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone state permission'**
+  String get connectivityPermTitle;
+
+  /// No description provided for @connectivityPermGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Granted. Signal and network type are shared.'**
+  String get connectivityPermGranted;
+
+  /// No description provided for @connectivityPermMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Needed to read cellular signal strength and network type.'**
+  String get connectivityPermMissing;
+
+  /// No description provided for @connectivityPermButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant permission'**
+  String get connectivityPermButton;
+
+  /// No description provided for @sftpRootsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared folders'**
+  String get sftpRootsTitle;
+
+  /// No description provided for @sftpRootsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Internal storage and the SD card are shared automatically. Add a folder to share it as its own root on the desktop.'**
+  String get sftpRootsHint;
+
+  /// No description provided for @sftpAddFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Add folder'**
+  String get sftpAddFolder;
+
+  /// No description provided for @sftpRemoveFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get sftpRemoveFolder;
+
+  /// No description provided for @pluginPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo'**
+  String get pluginPhoto;
+
+  /// No description provided for @pluginPhotoDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Let the desktop open this phone\'s camera and receive the photo.'**
+  String get pluginPhotoDesc;
+
+  /// No description provided for @pluginPhotoTile.
+  ///
+  /// In en, this message translates to:
+  /// **'Take Photo'**
+  String get pluginPhotoTile;
+
+  /// No description provided for @pluginShareInput.
+  ///
+  /// In en, this message translates to:
+  /// **'Share input devices'**
+  String get pluginShareInput;
+
+  /// No description provided for @pluginShareInputDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Let the desktop control this phone with its keyboard and mouse.'**
+  String get pluginShareInputDesc;
+
+  /// No description provided for @pluginShareInputTile.
+  ///
+  /// In en, this message translates to:
+  /// **'Desktop Input'**
+  String get pluginShareInputTile;
+
+  /// No description provided for @photoSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo sent.'**
+  String get photoSent;
+
+  /// No description provided for @photoFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo was not sent.'**
+  String get photoFailed;
+
+  /// No description provided for @accessibilityTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Input receiver (accessibility)'**
+  String get accessibilityTitle;
+
+  /// No description provided for @accessibilityGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled. A paired desktop can control this phone.'**
+  String get accessibilityGranted;
+
+  /// No description provided for @accessibilityMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Needed before a desktop can control this phone. Enable HyprConnect under Accessibility.'**
+  String get accessibilityMissing;
+
+  /// No description provided for @accessibilityButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Open accessibility settings'**
+  String get accessibilityButton;
+
+  /// No description provided for @batch3Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Networks and Bluetooth'**
+  String get batch3Title;
+
+  /// No description provided for @batch3Body.
+  ///
+  /// In en, this message translates to:
+  /// **'Trusted networks and the Bluetooth transport'**
+  String get batch3Body;
+
+  /// No description provided for @trustedNetworksTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Trusted networks'**
+  String get trustedNetworksTitle;
+
+  /// No description provided for @trustedNetworksBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Only connect and advertise on the Wi-Fi networks listed here. On any other network this phone stays silent to paired devices.'**
+  String get trustedNetworksBody;
+
+  /// No description provided for @trustedNetworksToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Only use trusted networks'**
+  String get trustedNetworksToggle;
+
+  /// No description provided for @trustedCurrentSsid.
+  ///
+  /// In en, this message translates to:
+  /// **'Current network: {ssid}'**
+  String trustedCurrentSsid(String ssid);
+
+  /// No description provided for @trustedSsidUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Current network: unknown'**
+  String get trustedSsidUnknown;
+
+  /// No description provided for @trustedAddCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust current network'**
+  String get trustedAddCurrent;
+
+  /// No description provided for @trustedAddManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Add network by name'**
+  String get trustedAddManual;
+
+  /// No description provided for @trustedSsidHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi name (SSID)'**
+  String get trustedSsidHint;
+
+  /// No description provided for @trustedLocationMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Android only reveals the Wi-Fi name with location permission. Without it the current network reads as unknown and stays blocked while trusted networks are on.'**
+  String get trustedLocationMissing;
+
+  /// No description provided for @trustedLocationButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant location permission'**
+  String get trustedLocationButton;
+
+  /// No description provided for @bluetoothTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bluetooth'**
+  String get bluetoothTitle;
+
+  /// No description provided for @bluetoothBody.
+  ///
+  /// In en, this message translates to:
+  /// **'KDE Connect Bluetooth transport (RFCOMM). Identity exchange works; plugin traffic still needs Wi-Fi for now.'**
+  String get bluetoothBody;
+
+  /// No description provided for @bluetoothToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bluetooth transport'**
+  String get bluetoothToggle;
+
+  /// No description provided for @bluetoothState.
+  ///
+  /// In en, this message translates to:
+  /// **'State: {state}'**
+  String bluetoothState(String state);
+
+  /// No description provided for @bluetoothBonded.
+  ///
+  /// In en, this message translates to:
+  /// **'Bonded devices: {devices}'**
+  String bluetoothBonded(String devices);
+
+  /// No description provided for @bluetoothConnectBonded.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to bonded device'**
+  String get bluetoothConnectBonded;
+
+  /// No description provided for @bluetoothPermissionButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant Bluetooth permission'**
+  String get bluetoothPermissionButton;
 }
 
 class _AppLocalizationsDelegate

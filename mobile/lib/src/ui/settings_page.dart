@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/l10n.dart';
 import '../platform/native_bridge.dart';
 import 'app_state.dart';
+import 'batch3_settings_page.dart';
 import 'manual_devices_page.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -103,6 +104,19 @@ class SettingsPage extends StatelessWidget {
                   title: Text(l.receivedFilesFolder),
                   subtitle: Text(appState.receiveDirPath!),
                 ),
+              ListTile(
+                title: Text(l.batch3Title),
+                subtitle: Text(l.batch3Body),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) =>
+                          Batch3SettingsPage(appState: appState),
+                    ),
+                  );
+                },
+              ),
               const Divider(),
               ListTile(
                 title: Text(l.moreSettings),

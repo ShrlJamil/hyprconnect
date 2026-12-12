@@ -6,11 +6,12 @@
 //! the GTK app) talk to it there.
 
 use anyhow::{Context, Result};
+use hyprconnect::batch3::{self, Batch3Config};
 use hyprconnect::clipboard;
 use hyprconnect::dot;
 use hyprconnect::pointer;
 use hyprconnect::identity::{self, LocalIdentity};
-use hyprconnect::packet::{plugin_for_packet, Packet, PLUGIN_NAMES};
+use hyprconnect::packet::{plugin_for_packet_dir, Packet, PLUGIN_NAMES};
 use hyprconnect::store::{hex_encode, TrustStore, TrustedDevice};
 use hyprconnect::update;
 use hyprconnect::{tls, identity::state_dir};
@@ -152,6 +153,37 @@ struct Inner {
     presenter: PresenterState,
     /// Touchpad deltas waiting for the next flush tick.
     mousepad_acc: (f64, f64),
+    /// Phone volume sinks by device (kdeconnect.systemvolume
+    /// sinkList from the phone, sanitized copies).
+    phone_sinks: HashMap<String, Vec<Value>>,
+    /// Latest connectivity report body by device
+    /// (kdeconnect.connectivity_report signalStrengths).
+    connectivity: HashMap<String, Value>,
+    /// Last reported lock state of each device (kdeconnect.lock).
+    remote_locked: HashMap<String, bool>,
+    /// Remote paths of the active SFTP mounts by device, so a
+    /// changed root set remounts instead of keeping stale roots.
+    sftp_roots: HashMap<String, Vec<String>>,
+    /// Recent desktop notifications (packet bodies, newest last,
+    /// capped) replayed when a phone asks for them
+    /// (kdeconnect.notification.request, receivenotifications).
+    desktop_notifs: Vec<Value>,
+    /// Our desktop-notification id -> notification server id.
+    desktop_notif_server_ids: HashMap<String, u32>,
+    /// Server ids we closed ourselves; the monitor must not
+    /// forward those closes back to the phone as dismissals.
+    suppressed_closes: HashSet<u32>,
+    /// Phone notifications we just mirrored to the desktop
+    /// (app|summary|body, when): the monitor skips these so a
+    /// phone notification never echoes back to the phone.
+    mirrored_recent: Vec<(String, Instant)>,
+    /// Counter for desktop-notification packet ids.
+    next_desktop_notif: u64,
+    /// Batch 3 switches: trusted networks and Bluetooth.
+    batch3: Batch3Config,
+    /// Last shared-input state each phone reported
+    /// (kdeconnect.shareinputdevices / mousepad.keyboardstate).
+    share_input: HashMap<String, Value>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -199,6 +231,19 @@ struct Daemon {
     pointer: Option<pointer::PointerHandle>,
     last_clipboard: Mutex<Option<String>>,
     dbus: Mutex<Option<zbus::Connection>>,
+    /// Active find-this-device ring, if any.
+    ring: Mutex<Option<RingState>>,
+    /// Cached current SSID for the trusted-networks gate, so the
+    /// announce loop does not spawn nmcli every three seconds.
+    ssid_cache: Mutex<Option<(Instant, Option<String>)>>,
+    /// BlueZ profile connection, held while Bluetooth is on so
+    /// the profile registration stays alive.
+    bluetooth_conn: Mutex<Option<zbus::Connection>>,
+}
+
+struct RingState {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    notif_id: u32,
 }
 
 fn log(msg: &str) {
@@ -216,7 +261,7 @@ impl Daemon {
 
     async fn send_packet(&self, device_id: &str, packet: Packet) -> bool {
         let inner = self.inner.lock().await;
-        if let Some(plugin) = plugin_for_packet(packet.ptype.as_str()) {
+        if let Some(plugin) = plugin_for_packet_dir(packet.ptype.as_str(), false) {
             if inner.plugins_disabled.contains(plugin) {
                 return false;
             }
@@ -230,6 +275,15 @@ impl Daemon {
     async fn plugin_on(&self, plugin: &str) -> bool {
         let inner = self.inner.lock().await;
         !inner.plugins_disabled.contains(plugin)
+    }
+
+    async fn is_paired(&self, device_id: &str) -> bool {
+        let inner = self.inner.lock().await;
+        inner
+            .devices
+            .get(device_id)
+            .map(|d| d.paired)
+            .unwrap_or(false)
     }
 
     async fn disabled_set(&self) -> std::collections::HashSet<String> {
@@ -260,6 +314,15 @@ impl Daemon {
                         p["player"].as_str().unwrap_or("").to_string()
                     });
                     v["phonePlayers"] = json!(list);
+                }
+                if let Some(sinks) = inner.phone_sinks.get(&d.id) {
+                    v["phoneSinks"] = json!(sinks);
+                }
+                if let Some(report) = inner.connectivity.get(&d.id) {
+                    v["connectivity"] = report.clone();
+                }
+                if let Some(locked) = inner.remote_locked.get(&d.id) {
+                    v["remoteLocked"] = json!(locked);
                 }
                 let mounts = inner.sftp_mounts.get(&d.id);
                 v["mounted"] = json!(mounts.is_some());
@@ -385,7 +448,7 @@ impl Daemon {
     // ---- packet handling ---------------------------------------------------
 
     async fn handle_packet(self: &Arc<Self>, device_id: &str, packet: Packet) {
-        if let Some(plugin) = plugin_for_packet(packet.ptype.as_str()) {
+        if let Some(plugin) = plugin_for_packet_dir(packet.ptype.as_str(), true) {
             if !self.plugin_on(plugin).await {
                 log(&format!(
                     "packet {} from {} dropped (plugin {} disabled)",
@@ -695,6 +758,92 @@ impl Daemon {
                     });
                 }
             }
+            "kdeconnect.systemvolume" => {
+                // The phone publishes its own sinks (reverse
+                // system volume). Stock KDE Connect Android does
+                // not send this today; storing it is additive and
+                // a stock peer simply never triggers the arm.
+                if self.is_paired(device_id).await {
+                    self.store_phone_sinks(device_id, &packet.body).await;
+                }
+            }
+            "kdeconnect.connectivity_report" => {
+                if self.is_paired(device_id).await {
+                    let report = packet
+                        .body
+                        .get("signalStrengths")
+                        .cloned()
+                        .unwrap_or_else(|| json!({}));
+                    log(&format!(
+                        "connectivity report from {}: {}",
+                        device_id, report
+                    ));
+                    let mut inner = self.inner.lock().await;
+                    inner.connectivity.insert(device_id.to_string(), report);
+                    drop(inner);
+                    self.emit(json!({
+                        "event": "connectivity",
+                        "deviceId": device_id,
+                    }))
+                    .await;
+                }
+            }
+            "kdeconnect.lock" => {
+                if self.is_paired(device_id).await {
+                    if let Some(locked) =
+                        packet.body.get("isLocked").and_then(|v| v.as_bool())
+                    {
+                        log(&format!("{} reports isLocked={}", device_id, locked));
+                        let mut inner = self.inner.lock().await;
+                        inner.remote_locked.insert(device_id.to_string(), locked);
+                        drop(inner);
+                        self.emit(json!({
+                            "event": "remote_lock",
+                            "deviceId": device_id,
+                            "isLocked": locked,
+                        }))
+                        .await;
+                    }
+                }
+            }
+            "kdeconnect.lock.request" => {
+                if self.is_paired(device_id).await {
+                    let d = self.clone();
+                    let id = device_id.to_string();
+                    let p = packet.clone();
+                    tokio::spawn(async move {
+                        d.handle_lock_request(&id, &p).await;
+                    });
+                }
+            }
+            "kdeconnect.findthisdevice.request" | "kdeconnect.findthisdevice" => {
+                if self.is_paired(device_id).await {
+                    log(&format!("find this device requested by {}", device_id));
+                    self.start_ring(device_id).await;
+                }
+            }
+            "kdeconnect.notification.request" => {
+                // The phone's receive-notifications plugin asks
+                // for this desktop's notifications (stock format:
+                // {"request": true} on plugin start). Replay the
+                // recent cache to that device only.
+                if packet.body.get("request").and_then(|v| v.as_bool())
+                    == Some(true)
+                    && self.is_paired(device_id).await
+                {
+                    let cached = {
+                        let inner = self.inner.lock().await;
+                        inner.desktop_notifs.clone()
+                    };
+                    for body in cached {
+                        self.send_packet(
+                            device_id,
+                            Packet::new("kdeconnect.notification", body),
+                        )
+                        .await;
+                    }
+                }
+            }
             "kdeconnect.clipboard" | "kdeconnect.clipboard.connect" => {
                 let paired = {
                     let inner = self.inner.lock().await;
@@ -717,6 +866,67 @@ impl Daemon {
                             d.apply_remote_clipboard(&c).await;
                         });
                     }
+                }
+            }
+            "kdeconnect.photo" => {
+                // A photo coming back from the phone: either it
+                // offers the image as a payload on its own port
+                // (payloadSize + payloadTransferInfo, the share
+                // shape), or it is answering our request by
+                // connecting to the port we named, in which case
+                // no packet arrives here at all and the stream
+                // lands in request_photo's listener.
+                if self.is_paired(device_id).await {
+                    let d = self.clone();
+                    let id = device_id.to_string();
+                    let p = packet.clone();
+                    tokio::spawn(async move {
+                        d.handle_photo_packet(&id, &p).await;
+                    });
+                }
+            }
+            "kdeconnect.shareinputdevices"
+            | "kdeconnect.mousepad.keyboardstate" => {
+                // The phone reports whether it accepts shared
+                // input and whether its keyboard is up. Stored
+                // for the app; the input itself is mousepad
+                // packets in the other direction.
+                if self.is_paired(device_id).await {
+                    log(&format!(
+                        "{} from {}: {}",
+                        packet.ptype, device_id, packet.body
+                    ));
+                    let mut inner = self.inner.lock().await;
+                    inner
+                        .share_input
+                        .insert(device_id.to_string(), packet.body.clone());
+                    drop(inner);
+                    self.emit(json!({
+                        "event": "share_input",
+                        "deviceId": device_id,
+                        "state": packet.body,
+                    }))
+                    .await;
+                }
+            }
+            "kdeconnect.shareinputdevices.request" => {
+                // The phone asks this desktop to start (or stop)
+                // sharing its keyboard and mouse. There is no
+                // silent capture on Wayland: the user engages the
+                // pointer lock in the app's remote input panel,
+                // which sends the matching request back. Record
+                // and surface the ask.
+                if self.is_paired(device_id).await {
+                    log(&format!(
+                        "share input requested by {}: {}",
+                        device_id, packet.body
+                    ));
+                    self.emit(json!({
+                        "event": "share_input_request",
+                        "deviceId": device_id,
+                        "body": packet.body,
+                    }))
+                    .await;
                 }
             }
             other => {
@@ -847,6 +1057,18 @@ impl Daemon {
         port: u16,
         size: u64,
     ) -> Result<()> {
+        self.receive_file_to(device_id, filename, port, size, &downloads_dir())
+            .await
+    }
+
+    async fn receive_file_to(
+        self: &Arc<Self>,
+        device_id: &str,
+        filename: &str,
+        port: u16,
+        size: u64,
+        dir: &std::path::Path,
+    ) -> Result<()> {
         let ip = {
             let inner = self.inner.lock().await;
             inner
@@ -868,7 +1090,7 @@ impl Daemon {
         if cn != device_id {
             anyhow::bail!("payload peer CN {} is not {}", cn, device_id);
         }
-        let dest = unique_download_path(filename);
+        let dest = unique_path_in(dir, filename);
         let mut file = tokio::fs::File::create(&dest).await?;
         let mut remaining = size;
         let mut buf = vec![0u8; 64 * 1024];
@@ -1011,6 +1233,203 @@ impl Daemon {
         Ok(())
     }
 
+    /// Whether the current network may be used at all under the
+    /// trusted-networks switch. The SSID lookup spawns nmcli, so
+    /// it is cached for ten seconds; with the switch off this is
+    /// always true and never spawns anything.
+    async fn network_allowed(&self) -> bool {
+        let config = self.inner.lock().await.batch3.clone();
+        if !config.trusted_enabled {
+            return true;
+        }
+        let ssid = {
+            let mut cache = self.ssid_cache.lock().await;
+            match &*cache {
+                Some((at, ssid)) if at.elapsed() < Duration::from_secs(10) => {
+                    ssid.clone()
+                }
+                _ => {
+                    let ssid = tokio::task::spawn_blocking(batch3::current_ssid)
+                        .await
+                        .ok()
+                        .flatten();
+                    *cache = Some((Instant::now(), ssid.clone()));
+                    ssid
+                }
+            }
+        };
+        config.network_allowed(ssid.as_deref())
+    }
+
+    async fn batch3_json(&self) -> Value {
+        let config = self.inner.lock().await.batch3.clone();
+        let ssid = if config.trusted_enabled {
+            tokio::task::spawn_blocking(batch3::current_ssid)
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        json!({
+            "trustedNetworksEnabled": config.trusted_enabled,
+            "trustedSsids": config.trusted_ssids,
+            "bluetoothEnabled": config.bluetooth_enabled,
+            "currentSsid": ssid,
+            "networkAllowed": config.network_allowed(ssid.as_deref()),
+        })
+    }
+
+    /// Ask a paired phone to take a photo and send it back
+    /// (kdeconnect.photo). The request names a payload port on
+    /// this desktop; the phone opens its camera and then connects
+    /// to that port, streaming the image over a payload TLS
+    /// connection where this side is the server, the same roles
+    /// as a file share. The image size is not known ahead of
+    /// time, so the stream is read to EOF with a hard cap.
+    async fn request_photo(self: &Arc<Self>, device_id: &str) -> Result<Value> {
+        {
+            let inner = self.inner.lock().await;
+            let dev = inner
+                .devices
+                .get(device_id)
+                .context("unknown device")?;
+            if !dev.paired {
+                anyhow::bail!("device is not paired");
+            }
+            if !dev.connected {
+                anyhow::bail!("device is not connected");
+            }
+        }
+        let mut listener = None;
+        let mut port = 0u16;
+        for p in 1739..=1764u16 {
+            if let Ok(l) = TcpListener::bind(("0.0.0.0", p)).await {
+                listener = Some(l);
+                port = p;
+                break;
+            }
+        }
+        let listener = listener.context("no free payload port")?;
+        let mut packet = Packet::new("kdeconnect.photo", json!({}));
+        packet.payload_transfer_info = Some(json!({ "port": port }));
+        if !self.send_packet(device_id, packet).await {
+            anyhow::bail!("could not send the photo request");
+        }
+        log(&format!(
+            "photo requested from {} on payload port {}",
+            device_id, port
+        ));
+        let daemon = self.clone();
+        let device_id = device_id.to_string();
+        tokio::spawn(async move {
+            // The user needs time to frame and accept the shot.
+            match tokio::time::timeout(Duration::from_secs(300), listener.accept()).await {
+                Ok(Ok((tcp, _))) => {
+                    if let Err(e) = daemon.receive_photo_stream(&device_id, tcp).await {
+                        log(&format!("receiving photo from {} failed: {:#}", device_id, e));
+                    }
+                }
+                Ok(Err(e)) => log(&format!("photo payload accept failed: {}", e)),
+                Err(_) => log("photo request timed out: no photo arrived"),
+            }
+        });
+        Ok(json!({ "ok": true, "port": port }))
+    }
+
+    /// Read one photo off an accepted payload connection into
+    /// ~/Pictures. TLS roles are the natural payload ones (we
+    /// accepted, so we are the server) and the peer certificate
+    /// must name the device the photo was requested from.
+    async fn receive_photo_stream(&self, device_id: &str, tcp: TcpStream) -> Result<()> {
+        let (mut stream, peer_cert) =
+            tls::handshake_as_server(tcp, &self.identity).await?;
+        let (cn, _) = identity::cert_info(&peer_cert)?;
+        if cn != device_id {
+            anyhow::bail!("photo payload peer CN {} is not {}", cn, device_id);
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let dest = unique_path_in(&pictures_dir(), &format!("hyprconnect-{}.jpg", stamp));
+        let mut file = tokio::fs::File::create(&dest).await?;
+        let mut total: u64 = 0;
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            // The phone closes the payload socket without a TLS
+            // close_notify, which rustls reports as UnexpectedEof
+            // after the last bytes: that is the end of the photo,
+            // not a failure (the empty check below still applies).
+            let n = match stream.read(&mut buf).await {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(e) => return Err(e.into()),
+            };
+            if n == 0 {
+                break;
+            }
+            total += n as u64;
+            if total > 64 * 1024 * 1024 {
+                let _ = tokio::fs::remove_file(&dest).await;
+                anyhow::bail!("photo payload over the 64 MiB cap");
+            }
+            file.write_all(&buf[..n]).await?;
+        }
+        file.flush().await?;
+        if total == 0 {
+            let _ = tokio::fs::remove_file(&dest).await;
+            anyhow::bail!("photo payload was empty (camera cancelled?)");
+        }
+        log(&format!(
+            "photo received from {} ({} bytes) -> {}",
+            device_id,
+            total,
+            dest.display()
+        ));
+        self.emit(json!({
+            "event": "photo_received",
+            "deviceId": device_id,
+            "path": dest.to_string_lossy(),
+            "size": total,
+        }))
+        .await;
+        Ok(())
+    }
+
+    /// A kdeconnect.photo packet that carries its own payload
+    /// offer (the phone took a photo for this desktop without
+    /// being asked, or answers in the share shape): download it
+    /// like a shared file, into ~/Pictures.
+    async fn handle_photo_packet(self: &Arc<Self>, device_id: &str, packet: &Packet) {
+        let port = packet
+            .payload_transfer_info
+            .as_ref()
+            .and_then(|i| i.get("port"))
+            .and_then(|p| p.as_u64());
+        let size = packet.payload_size.unwrap_or(-1);
+        let (Some(port), true) = (port, size > 0) else {
+            log(&format!(
+                "photo packet from {} without a payload offer; ignoring",
+                device_id
+            ));
+            return;
+        };
+        let filename = packet
+            .body
+            .get("filename")
+            .and_then(|f| f.as_str())
+            .filter(|f| !f.is_empty())
+            .unwrap_or("hyprconnect-photo.jpg")
+            .to_string();
+        if let Err(e) = self
+            .receive_file_to(device_id, &filename, port as u16, size as u64, &pictures_dir())
+            .await
+        {
+            log(&format!("receiving photo from {} failed: {:#}", device_id, e));
+        }
+    }
+
     async fn notify_conn(&self) -> Result<zbus::Connection> {
         let mut slot = self.dbus.lock().await;
         if let Some(conn) = slot.as_ref() {
@@ -1042,6 +1461,35 @@ impl Daemon {
             return;
         }
         if body.get("isCancel").and_then(|v| v.as_bool()).unwrap_or(false) {
+            // A dismissal of a desktop-originated notification
+            // (the user swiped it away on the phone): close the
+            // original on this desktop. Our own close is marked
+            // suppressed so the monitor does not bounce it back.
+            if notif_id.starts_with("desktop-") {
+                let server_id = {
+                    let mut inner = self.inner.lock().await;
+                    inner
+                        .desktop_notifs
+                        .retain(|b| b["id"].as_str() != Some(notif_id.as_str()));
+                    let sid = inner.desktop_notif_server_ids.remove(&notif_id);
+                    if let Some(sid) = sid {
+                        inner.suppressed_closes.insert(sid);
+                    }
+                    sid
+                };
+                if let Some(server_id) = server_id {
+                    if let Ok(conn) = self.notify_conn().await {
+                        if let Ok(proxy) = NotificationsProxy::new(&conn).await {
+                            let _ = proxy.close_notification(server_id).await;
+                        }
+                    }
+                    log(&format!(
+                        "desktop notification {} dismissed on the phone, closed here",
+                        notif_id
+                    ));
+                }
+                return;
+            }
             let desktop_id = {
                 let mut inner = self.inner.lock().await;
                 let id = inner.notif_ids.remove(&notif_id);
@@ -1141,6 +1589,27 @@ impl Daemon {
             "urgency",
             zbus::zvariant::Value::U8(if silent { 0 } else { 1 }),
         );
+        // Marks this desktop notification as phone-originated so
+        // the desktop-notification monitor never echoes it back
+        // to the phone. Servers that do not know the hint ignore
+        // it; the monitor also keeps a short recent-mirror list
+        // as a fallback for servers that strip unknown hints.
+        hints.insert(
+            "x-hyprconnect-origin",
+            zbus::zvariant::Value::Str("phone".into()),
+        );
+        {
+            let mut inner = self.inner.lock().await;
+            inner.mirrored_recent.push((
+                format!("{}|{}|{}", app_name, summary, body_text),
+                Instant::now(),
+            ));
+            let cutoff = Instant::now() - Duration::from_secs(15);
+            inner.mirrored_recent.retain(|(_, t)| *t > cutoff);
+            if inner.mirrored_recent.len() > 64 {
+                inner.mirrored_recent.drain(..32);
+            }
+        }
         match self.notify_conn().await {
             Ok(conn) => match NotificationsProxy::new(&conn).await {
                 Ok(proxy) => {
@@ -1252,10 +1721,35 @@ impl Daemon {
                 }
                 Some(sig) = closeds.next() => {
                     if let Ok(args) = sig.args() {
-                        let mut inner = self.inner.lock().await;
-                        if let Some(route) = inner.notif_routes.remove(&args.id) {
-                            inner.notif_ids.remove(&route.phone_id);
+                        let route = {
+                            let mut inner = self.inner.lock().await;
+                            let route = inner.notif_routes.remove(&args.id);
+                            if let Some(route) = &route {
+                                inner.notif_ids.remove(&route.phone_id);
+                            }
+                            route
+                        };
+                        // Dismissed on the desktop: tell the phone
+                        // so its copy goes away too (reason 3 is
+                        // CloseNotification, which the phone's own
+                        // dismissal already caused; the route is
+                        // gone by then, so this cannot loop).
+                        if let Some(route) = route {
+                            if args.reason == 2 {
+                                self.send_packet(
+                                    &route.device_id,
+                                    Packet::new(
+                                        "kdeconnect.notification",
+                                        json!({
+                                            "id": route.phone_id,
+                                            "isCancel": true,
+                                        }),
+                                    ),
+                                )
+                                .await;
+                            }
                         }
+                        self.on_ring_notif_closed(args.id).await;
                     }
                 }
                 else => break,
@@ -1265,6 +1759,9 @@ impl Daemon {
     }
 
     async fn on_action_invoked(&self, desktop_id: u32, action_key: &str) {
+        if action_key == "found" && self.stop_ring_if_notif(desktop_id).await {
+            return;
+        }
         if action_key == "default" || action_key == "inline-reply" {
             return;
         }
@@ -1309,6 +1806,453 @@ impl Daemon {
                 ));
             }
         }
+    }
+
+
+    // ---- batch 2: phone sinks, lock, find this device,
+    // ---- desktop notifications to the phone -------------------
+
+    /// Store the phone's published sinks (full sinkList or one
+    /// incremental name/volume/muted update), sanitized and
+    /// capped so a peer cannot grow daemon memory.
+    async fn store_phone_sinks(&self, device_id: &str, body: &Value) {
+        let clean = |v: &Value| -> Option<Value> {
+            let name = v["name"].as_str()?.chars().take(64).collect::<String>();
+            if name.is_empty() { return None; }
+            Some(json!({
+                "name": name,
+                "description": v["description"].as_str().unwrap_or("").chars().take(128).collect::<String>(),
+                "volume": v["volume"].as_i64().unwrap_or(0),
+                "maxVolume": v["maxVolume"].as_i64().unwrap_or(100).max(1),
+                "muted": v["muted"].as_bool().unwrap_or(false),
+                "enabled": v["enabled"].as_bool().unwrap_or(false),
+            }))
+        };
+        {
+            let mut inner = self.inner.lock().await;
+            if let Some(list) = body["sinkList"].as_array() {
+                let sinks: Vec<Value> = list.iter().filter_map(clean).take(16).collect();
+                log(&format!("phone sinks from {}: {}", device_id, json!(sinks)));
+                inner.phone_sinks.insert(device_id.to_string(), sinks);
+            } else if let Some(name) = body["name"].as_str() {
+                if let Some(sinks) = inner.phone_sinks.get_mut(device_id) {
+                    if let Some(sink) = sinks.iter_mut().find(|x| x["name"].as_str() == Some(name)) {
+                        if let Some(v) = body["volume"].as_i64() { sink["volume"] = json!(v); }
+                        if let Some(m) = body["muted"].as_bool() { sink["muted"] = json!(m); }
+                    }
+                }
+            } else {
+                return;
+            }
+        }
+        self.emit(json!({"event": "phone_sinks", "deviceId": device_id})).await;
+    }
+
+    async fn request_phone_sinks(&self, device_id: &str) {
+        self.send_packet(
+            device_id,
+            Packet::new(
+                "kdeconnect.systemvolume.request",
+                json!({ "requestSinks": true }),
+            ),
+        )
+        .await;
+    }
+
+    /// kdeconnect.lock.request from the phone: setLocked locks or
+    /// unlocks this desktop session (the KDE lockdevice plugin
+    /// does both through logind), requestLocked asks for state.
+    /// Either way the current state goes back as kdeconnect.lock.
+    async fn handle_lock_request(self: &Arc<Self>, device_id: &str, packet: &Packet) {
+        if let Some(lock) = packet.body.get("setLocked").and_then(|v| v.as_bool()) {
+            log(&format!("{} asked to {} this desktop", device_id, if lock { "lock" } else { "unlock" }));
+            set_desktop_locked(lock).await;
+        }
+        let locked = desktop_locked().await;
+        self.send_packet(
+            device_id,
+            Packet::new("kdeconnect.lock", json!({ "isLocked": locked })),
+        )
+        .await;
+    }
+
+    /// Ring this desktop loudly for up to 30 seconds
+    /// (kdeconnect.findthisdevice.request). Stops on the
+    /// notification's "Found it" action, on dismissal of that
+    /// notification, on the stop_find control command, or at
+    /// the timeout. One ring at a time; a new request restarts
+    /// the clock.
+    async fn start_ring(self: &Arc<Self>, _device_id: &str) {
+        self.stop_ring().await;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        // Desktop notification with the stop action. The app
+        // name marks it as ours so the monitor skips it.
+        let mut notif_id = 0u32;
+        if let Ok(conn) = self.notify_conn().await {
+            if let Ok(proxy) = NotificationsProxy::new(&conn).await {
+                let mut hints: HashMap<&str, zbus::zvariant::Value> = HashMap::new();
+                hints.insert("urgency", zbus::zvariant::Value::U8(2));
+                hints.insert(
+                    "x-hyprconnect-origin",
+                    zbus::zvariant::Value::Str("desktop".into()),
+                );
+                if let Ok(id) = proxy
+                    .notify(
+                        "HyprConnect",
+                        0,
+                        "alarm-symbolic",
+                        "Find this device",
+                        "This computer is ringing so you can find it.",
+                        vec!["found", "Found it"],
+                        hints,
+                        30000,
+                    )
+                    .await
+                {
+                    notif_id = id;
+                }
+            }
+        }
+        {
+            let mut ring = self.ring.lock().await;
+            *ring = Some(RingState { stop: stop.clone(), notif_id });
+        }
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            let sound = ring_sound_file(&daemon.state);
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !stop.load(std::sync::atomic::Ordering::Relaxed)
+                && Instant::now() < deadline
+            {
+                play_sound_once(&sound, &stop).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            // Only clear state if this ring is still the active one.
+            let mut ring = daemon.ring.lock().await;
+            if ring.as_ref().map(|r| Arc::ptr_eq(&r.stop, &stop)).unwrap_or(false) {
+                let state = ring.take();
+                drop(ring);
+                if let Some(state) = state {
+                    if state.notif_id != 0 {
+                        if let Ok(conn) = daemon.notify_conn().await {
+                            if let Ok(proxy) = NotificationsProxy::new(&conn).await {
+                                let _ = proxy.close_notification(state.notif_id).await;
+                            }
+                        }
+                    }
+                }
+                log("find this device ring stopped");
+            }
+        });
+        self.emit(json!({"event": "ringing"})).await;
+    }
+
+    async fn stop_ring(&self) {
+        let state = { self.ring.lock().await.take() };
+        if let Some(state) = state {
+            state.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            if state.notif_id != 0 {
+                if let Ok(conn) = self.notify_conn().await {
+                    if let Ok(proxy) = NotificationsProxy::new(&conn).await {
+                        let _ = proxy.close_notification(state.notif_id).await;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn stop_ring_if_notif(&self, notif_id: u32) -> bool {
+        let hit = {
+            let ring = self.ring.lock().await;
+            ring.as_ref().map(|r| r.notif_id == notif_id && notif_id != 0).unwrap_or(false)
+        };
+        if hit {
+            self.stop_ring().await;
+        }
+        hit
+    }
+
+    async fn on_ring_notif_closed(&self, notif_id: u32) {
+        // Dismissing the ring notification on the desktop is
+        // the "I found it" interaction.
+        self.stop_ring_if_notif(notif_id).await;
+    }
+
+    /// Forward one desktop notification to every paired device
+    /// with receivenotifications on, in the stock
+    /// kdeconnect.notification shape the Android
+    /// ReceiveNotificationsPlugin reads (id, appName, ticker,
+    /// silent), plus title/text as additive extras. Returns
+    /// our packet id.
+    async fn forward_desktop_notification(
+        &self,
+        app_name: &str,
+        summary: &str,
+        body_text: &str,
+        replaces_server_id: u32,
+    ) -> String {
+        let ticker = if summary.is_empty() {
+            body_text.to_string()
+        } else if body_text.is_empty() || body_text == summary {
+            summary.to_string()
+        } else {
+            format!("{}: {}", summary, body_text)
+        };
+        let id = {
+            let mut inner = self.inner.lock().await;
+            // A replaces_id that names a notification we already
+            // forwarded reuses its packet id, so the phone
+            // updates in place instead of stacking copies.
+            let existing = if replaces_server_id != 0 {
+                inner
+                    .desktop_notif_server_ids
+                    .iter()
+                    .find(|(_, sid)| **sid == replaces_server_id)
+                    .map(|(id, _)| id.clone())
+            } else {
+                None
+            };
+            let id = existing.unwrap_or_else(|| {
+                inner.next_desktop_notif += 1;
+                format!("desktop-{}", inner.next_desktop_notif)
+            });
+            let body = json!({
+                "id": id,
+                "appName": app_name.chars().take(128).collect::<String>(),
+                "ticker": ticker.chars().take(1024).collect::<String>(),
+                "title": summary.chars().take(512).collect::<String>(),
+                "text": body_text.chars().take(1024).collect::<String>(),
+                "silent": false,
+                "isCancel": false,
+            });
+            inner.desktop_notifs.retain(|b| b["id"].as_str() != Some(id.as_str()));
+            inner.desktop_notifs.push(body);
+            if inner.desktop_notifs.len() > 20 {
+                let excess = inner.desktop_notifs.len() - 20;
+                inner.desktop_notifs.drain(..excess);
+            }
+            id
+        };
+        let body = {
+            let inner = self.inner.lock().await;
+            inner
+                .desktop_notifs
+                .iter()
+                .find(|b| b["id"].as_str() == Some(id.as_str()))
+                .cloned()
+        };
+        if let Some(body) = body {
+            let targets: Vec<String> = {
+                let inner = self.inner.lock().await;
+                inner
+                    .devices
+                    .values()
+                    .filter(|d| d.paired && d.connected)
+                    .map(|d| d.id.clone())
+                    .collect()
+            };
+            for target in targets {
+                self.send_packet(
+                    &target,
+                    Packet::new("kdeconnect.notification", body.clone()),
+                )
+                .await;
+            }
+            log(&format!("desktop notification {} forwarded: {}", id, ticker));
+        }
+        id
+    }
+
+    /// A desktop notification was closed/dismissed on this
+    /// desktop: tell the phones (isCancel; no ticker/appName,
+    /// so a stock receiver just logs and drops it, while our
+    /// app cancels its copy).
+    async fn forward_desktop_notification_cancel(&self, server_id: u32) {
+        let our_id = {
+            let mut inner = self.inner.lock().await;
+            if inner.suppressed_closes.remove(&server_id) {
+                return;
+            }
+            let found = inner
+                .desktop_notif_server_ids
+                .iter()
+                .find(|(_, sid)| **sid == server_id)
+                .map(|(id, _)| id.clone());
+            if let Some(id) = &found {
+                inner.desktop_notif_server_ids.remove(id);
+                inner.desktop_notifs.retain(|b| b["id"].as_str() != Some(id.as_str()));
+            }
+            found
+        };
+        let Some(our_id) = our_id else { return };
+        let targets: Vec<String> = {
+            let inner = self.inner.lock().await;
+            inner
+                .devices
+                .values()
+                .filter(|d| d.paired && d.connected)
+                .map(|d| d.id.clone())
+                .collect()
+        };
+        for target in targets {
+            self.send_packet(
+                &target,
+                Packet::new(
+                    "kdeconnect.notification",
+                    json!({ "id": our_id, "isCancel": true }),
+                ),
+            )
+            .await;
+        }
+    }
+
+    /// Watch desktop notifications through a D-Bus monitor
+    /// connection (BecomeMonitor eavesdropping on
+    /// org.freedesktop.Notifications Notify/CloseNotification
+    /// calls and NotificationClosed signals) and forward them
+    /// to the phone. Phone-originated mirrors are skipped via
+    /// the x-hyprconnect-origin hint, with the recent-mirror
+    /// list as fallback. Lean: one extra session-bus
+    /// connection, no polling.
+    async fn desktop_notif_monitor_loop(self: Arc<Self>) {
+        loop {
+            if let Err(e) = self.desktop_notif_monitor_once().await {
+                log(&format!("desktop notification monitor failed: {:#}", e));
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    }
+
+    async fn desktop_notif_monitor_once(self: &Arc<Self>) -> Result<()> {
+        let conn = zbus::Connection::session().await?;
+        let rule_strs = [
+            "type='method_call',interface='org.freedesktop.Notifications',member='Notify'",
+            "type='method_call',interface='org.freedesktop.Notifications',member='CloseNotification'",
+            "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'",
+            "type='method_return'",
+        ];
+        let rules: Vec<zbus::MatchRule> = rule_strs
+            .iter()
+            .filter_map(|r| zbus::MatchRule::try_from(*r).ok())
+            .collect();
+        let monitoring = zbus::fdo::MonitoringProxy::new(&conn).await?;
+        if monitoring.become_monitor(&rules, 0).await.is_err() {
+            // Some buses refuse the broad method_return rule;
+            // without it we lose the server-id mapping (dismiss
+            // sync degrades) but forwarding still works. The
+            // failed call may have consumed the proxy, so use
+            // a fresh connection for the retry.
+            let conn2 = zbus::Connection::session().await?;
+            let monitoring2 = zbus::fdo::MonitoringProxy::new(&conn2).await?;
+            monitoring2.become_monitor(&rules[..3], 0).await?;
+            log("desktop notification monitor active (no return correlation)");
+            return self.desktop_notif_monitor_stream(conn2).await;
+        }
+        log("desktop notification monitor active");
+        self.desktop_notif_monitor_stream(conn).await
+    }
+
+    async fn desktop_notif_monitor_stream(
+        self: &Arc<Self>,
+        conn: zbus::Connection,
+    ) -> Result<()> {
+        use futures_lite::StreamExt;
+        let mut stream = zbus::MessageStream::from(conn);
+        // Notify call serial -> our packet id, awaiting the
+        // method return that carries the server id.
+        let mut pending: HashMap<u32, String> = HashMap::new();
+        while let Some(msg) = stream.next().await {
+            let Ok(msg) = msg else { continue };
+            let header = msg.header();
+            let member = header.member().map(|m| m.as_str().to_string());
+            match header.message_type() {
+                zbus::message::Type::MethodCall
+                    if member.as_deref() == Some("Notify") =>
+                {
+                    type NotifyArgs = (
+                        String,
+                        u32,
+                        String,
+                        String,
+                        String,
+                        Vec<String>,
+                        HashMap<String, zbus::zvariant::OwnedValue>,
+                        i32,
+                    );
+                    let Ok((app, replaces, _icon, summary, body, _actions, hints, _timeout)) =
+                        msg.body().deserialize::<NotifyArgs>()
+                    else {
+                        continue;
+                    };
+                    if app == "HyprConnect" || app == "KDE Connect" {
+                        continue;
+                    }
+                    if hints.contains_key("x-hyprconnect-origin") {
+                        continue;
+                    }
+                    if summary.is_empty() && body.is_empty() {
+                        continue;
+                    }
+                    {
+                        let inner = self.inner.lock().await;
+                        let key = format!("{}|{}|{}", app, summary, body);
+                        if inner.mirrored_recent.iter().any(|(k, _)| *k == key) {
+                            continue;
+                        }
+                    }
+                    if !self.plugin_on("receivenotifications").await {
+                        continue;
+                    }
+                    let id = self
+                        .forward_desktop_notification(&app, &summary, &body, replaces)
+                        .await;
+                    if replaces != 0 {
+                        let mut inner = self.inner.lock().await;
+                        inner.desktop_notif_server_ids.insert(id.clone(), replaces);
+                    }
+                    {
+                        if pending.len() > 64 {
+                            pending.clear();
+                        }
+                        pending.insert(header.primary().serial_num().get(), id);
+                    }
+                }
+                zbus::message::Type::MethodCall
+                    if member.as_deref() == Some("CloseNotification") =>
+                {
+                    if let Ok((server_id,)) = msg.body().deserialize::<(u32,)>() {
+                        self.forward_desktop_notification_cancel(server_id).await;
+                    }
+                }
+                zbus::message::Type::Signal
+                    if member.as_deref() == Some("NotificationClosed") =>
+                {
+                    if let Ok((server_id, _reason)) =
+                        msg.body().deserialize::<(u32, u32)>()
+                    {
+                        self.forward_desktop_notification_cancel(server_id).await;
+                    }
+                }
+                zbus::message::Type::MethodReturn => {
+                    if let Some(reply_serial) = header.reply_serial() {
+                        if let Some(id) = pending.remove(&reply_serial.get()) {
+                            if let Ok((server_id,)) =
+                                msg.body().deserialize::<(u32,)>()
+                            {
+                                if server_id != 0 {
+                                    let mut inner = self.inner.lock().await;
+                                    inner
+                                        .desktop_notif_server_ids
+                                        .insert(id, server_id);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     // ---- MPRIS bridge -------------------------------------------------------
@@ -2175,20 +3119,53 @@ impl Daemon {
             ));
             return;
         }
+        // The requested root set, for the changed-roots check
+        // below (multiPaths when present, else the single path).
+        let requested_roots: Vec<String> = {
+            let multi: Vec<String> = body["multiPaths"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !multi.is_empty() {
+                multi
+            } else if let Some(path) = body["path"].as_str() {
+                vec![path.to_string()]
+            } else {
+                Vec::new()
+            }
+        };
         {
-            let existing = {
+            let (existing, known_roots) = {
                 let inner = self.inner.lock().await;
-                inner.sftp_mounts.get(device_id).cloned()
+                (
+                    inner.sftp_mounts.get(device_id).cloned(),
+                    inner.sftp_roots.get(device_id).cloned(),
+                )
             };
             if let Some(mounts) = existing {
-                if let Some(first) = mounts.first() {
-                    if mount_serves(first).await {
-                        return; // still alive, nothing to do
+                let roots_changed = known_roots
+                    .as_ref()
+                    .map(|known| known != &requested_roots)
+                    .unwrap_or(false);
+                if !roots_changed {
+                    if let Some(first) = mounts.first() {
+                        if mount_serves(first).await {
+                            return; // still alive, same roots
+                        }
                     }
                 }
                 log(&format!(
-                    "recorded sftp mount for {} no longer serves, remounting",
-                    device_id
+                    "sftp mounts for {} {}, remounting",
+                    device_id,
+                    if roots_changed {
+                        "have a changed root set"
+                    } else {
+                        "no longer serve"
+                    }
                 ));
                 self.unmount_sftp(device_id).await;
             }
@@ -2246,6 +3223,7 @@ impl Daemon {
         };
         let base = sftp_mountpoint(&dev_name, device_id);
         let mut mounted: Vec<PathBuf> = Vec::new();
+        let mut used_mountpoints: HashSet<PathBuf> = HashSet::new();
         for (remote, label) in &storages {
             let mountpoint = match label {
                 Some(name) => {
@@ -2268,6 +3246,19 @@ impl Daemon {
                 }
                 None => base.clone(),
             };
+            // Two roots can share a display name (two folders
+            // both called Download); keep mountpoints unique.
+            let mut mountpoint = mountpoint;
+            let mut suffix_n = 2;
+            while used_mountpoints.contains(&mountpoint) {
+                mountpoint = PathBuf::from(format!(
+                    "{} {}",
+                    mountpoint.to_string_lossy(),
+                    suffix_n
+                ));
+                suffix_n += 1;
+            }
+            used_mountpoints.insert(mountpoint.clone());
             if self
                 .mount_one(device_id, user, ip, port, password, remote, &mountpoint)
                 .await
@@ -2283,6 +3274,9 @@ impl Daemon {
             inner
                 .sftp_mounts
                 .insert(device_id.to_string(), mounted.clone());
+            inner
+                .sftp_roots
+                .insert(device_id.to_string(), requested_roots.clone());
         }
         self.emit(json!({
             "event": "sftp_mounted",
@@ -2407,6 +3401,7 @@ impl Daemon {
     async fn unmount_sftp(&self, device_id: &str) {
         let mountpoints = {
             let mut inner = self.inner.lock().await;
+            inner.sftp_roots.remove(device_id);
             inner.sftp_mounts.remove(device_id)
         };
         let Some(mountpoints) = mountpoints else {
@@ -2527,6 +3522,15 @@ impl Daemon {
             )
             .await;
             self.send_sink_list(&device_id).await;
+            self.request_phone_sinks(&device_id).await;
+            self.send_packet(
+                &device_id,
+                Packet::new(
+                    "kdeconnect.lock.request",
+                    json!({ "requestLocked": true }),
+                ),
+            )
+            .await;
             self.request_sftp(&device_id).await;
             self.send_command_list(&device_id).await;
             self.send_packet(
@@ -2817,6 +3821,12 @@ async fn connect_to(daemon: Arc<Daemon>, device_id: String, ip: IpAddr, port: u1
 }
 
 async fn maybe_connect(daemon: &Arc<Daemon>, device_id: &str) {
+    // Trusted networks: off a trusted SSID the daemon neither
+    // connects out nor advertises (announce_task), so paired
+    // devices stay unreachable until the network is trusted.
+    if !daemon.network_allowed().await {
+        return;
+    }
     let target = {
         let mut inner = daemon.inner.lock().await;
         // Connect back to unpaired devices too, not just trusted
@@ -2849,6 +3859,13 @@ async fn maybe_connect(daemon: &Arc<Daemon>, device_id: &str) {
 }
 
 async fn handle_incoming(daemon: Arc<Daemon>, tcp: TcpStream, remote: SocketAddr) {
+    if !daemon.network_allowed().await {
+        log(&format!(
+            "incoming connection from {} refused (untrusted network)",
+            remote
+        ));
+        return;
+    }
     let result = async {
         // The TCP initiator speaks first: read its plaintext identity,
         // then act as the TLS client (SNI names that device, as the
@@ -2943,10 +3960,12 @@ async fn discovery_task(daemon: Arc<Daemon>, udp: Arc<UdpSocket>) {
 async fn announce_task(daemon: Arc<Daemon>, udp: Arc<UdpSocket>) {
     let target = SocketAddr::from(([255, 255, 255, 255], UDP_PORT));
     loop {
-        let disabled = daemon.disabled_set().await;
-        let packet = Packet::identity(&daemon.identity, daemon.tcp_port, &disabled);
-        let data = serde_json::to_vec(&packet).unwrap_or_default();
-        let _ = udp.send_to(&data, target).await;
+        if daemon.network_allowed().await {
+            let disabled = daemon.disabled_set().await;
+            let packet = Packet::identity(&daemon.identity, daemon.tcp_port, &disabled);
+            let data = serde_json::to_vec(&packet).unwrap_or_default();
+            let _ = udp.send_to(&data, target).await;
+        }
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
 }
@@ -2996,6 +4015,320 @@ async fn sweeper_task(daemon: Arc<Daemon>) {
 }
 
 // ---- control socket -----------------------------------------------------------
+
+
+/// Lock or unlock this desktop session through logind (the KDE
+/// lockdevice plugin's route), falling back to loginctl.
+async fn set_desktop_locked(lock: bool) {
+    if login1_session_call(if lock { "Lock" } else { "Unlock" }).await {
+        log(&format!("desktop session {} via logind", if lock { "locked" } else { "unlocked" }));
+        return;
+    }
+    let verb = if lock { "lock-session" } else { "unlock-session" };
+    let ok = tokio::process::Command::new("loginctl")
+        .arg(verb)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await
+        .map(|s| s.success())
+        .unwrap_or(false);
+    log(&format!("desktop session {} via loginctl: {}", verb, ok));
+}
+
+async fn desktop_locked() -> bool {
+    // LockedHint on the logind session object.
+    let Ok(conn) = zbus::Connection::system().await else { return false };
+    let Some(path) = login1_session_path(&conn).await else { return false };
+    let Ok(proxy) = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.login1",
+        path,
+        "org.freedesktop.login1.Session",
+    )
+    .await
+    else {
+        return false;
+    };
+    proxy.get_property::<bool>("LockedHint").await.unwrap_or(false)
+}
+
+async fn login1_session_path(
+    conn: &zbus::Connection,
+) -> Option<zbus::zvariant::OwnedObjectPath> {
+    let proxy = zbus::Proxy::new(
+        conn,
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1",
+        "org.freedesktop.login1.Manager",
+    )
+    .await
+    .ok()?;
+    proxy
+        .call::<&str, _, zbus::zvariant::OwnedObjectPath>(
+            "GetSessionByPID",
+            &(std::process::id(),),
+        )
+        .await
+        .ok()
+}
+
+async fn login1_session_call(method: &str) -> bool {
+    let Ok(conn) = zbus::Connection::system().await else { return false };
+    let Some(path) = login1_session_path(&conn).await else { return false };
+    let Ok(proxy) = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.login1",
+        path,
+        "org.freedesktop.login1.Session",
+    )
+    .await
+    else {
+        return false;
+    };
+    proxy.call::<&str, _, ()>(method, &()).await.is_ok()
+}
+
+/// The ring sound: a system alarm sound when present, else a
+/// small generated beep WAV in the state dir (written once).
+fn ring_sound_file(state: &std::path::Path) -> PathBuf {
+    for candidate in [
+        "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga",
+        "/usr/share/sounds/freedesktop/stereo/phone-incoming-call.oga",
+        "/usr/share/sounds/freedesktop/stereo/complete.oga",
+    ] {
+        let path = PathBuf::from(candidate);
+        if path.exists() {
+            return path;
+        }
+    }
+    let path = state.join("ring.wav");
+    if !path.exists() {
+        let _ = std::fs::write(&path, beep_wav());
+    }
+    path
+}
+
+/// Two seconds of 880 Hz sine at full scale, 16-bit mono WAV.
+fn beep_wav() -> Vec<u8> {
+    let rate = 22050u32;
+    let samples = rate * 2;
+    let mut out = Vec::with_capacity(44 + samples as usize * 2);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(samples * 2).to_le_bytes());
+    for i in 0..samples {
+        let t = i as f64 / rate as f64;
+        let envelope = if (t * 2.0) % 1.0 < 0.7 { 1.0 } else { 0.0 };
+        let v = (t * 880.0 * std::f64::consts::TAU).sin() * envelope * 30000.0;
+        out.extend_from_slice(&(v as i16).to_le_bytes());
+    }
+    out
+}
+
+/// Play one pass of the ring sound at full volume with the
+/// first available player; killed early when stop is set.
+async fn play_sound_once(
+    sound: &std::path::Path,
+    stop: &std::sync::atomic::AtomicBool,
+) {
+    let path = sound.to_string_lossy().to_string();
+    let players: [(&str, Vec<String>); 4] = [
+        ("pw-play", vec!["--volume".into(), "1.0".into(), path.clone()]),
+        ("paplay", vec!["--volume=65536".into(), path.clone()]),
+        ("mpv", vec!["--no-video".into(), "--volume=100".into(), path.clone()]),
+        ("ffplay", vec!["-nodisp".into(), "-autoexit".into(), "-loglevel".into(), "quiet".into(), path]),
+    ];
+    for (program, args) in players {
+        let child = tokio::process::Command::new(program)
+            .args(&args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let Ok(mut child) = child else { continue };
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => {
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        let _ = child.kill().await;
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Err(_) => return,
+            }
+        }
+    }
+    log("find this device: no sound player found (pw-play/paplay/mpv/ffplay)");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+}
+
+
+/// BlueZ profile for the KDE Connect Bluetooth transport. BlueZ
+/// hands us the RFCOMM stream for the registered service UUID;
+/// over it both sides speak the multiplexing protocol (see
+/// batch3.rs) and exchange identity packets on the default
+/// channel, exactly like the LAN transport's first step.
+///
+/// Honest scope: identity exchange is where this stops today.
+/// Routing plugin traffic would need the pairing/TLS layer
+/// carried over multiplex channels (payload channels included),
+/// and until that exists no plugin packet is accepted or sent
+/// over Bluetooth, so nothing unauthenticated can reach a plugin.
+/// The Wi-Fi transport is unaffected either way.
+struct BtProfile {
+    identity_line: String,
+}
+
+#[zbus::interface(name = "org.bluez.Profile1")]
+impl BtProfile {
+    async fn new_connection(
+        &mut self,
+        device: zbus::zvariant::OwnedObjectPath,
+        fd: zbus::zvariant::OwnedFd,
+        _properties: HashMap<String, zbus::zvariant::OwnedValue>,
+    ) {
+        log(&format!("bluetooth connection from {}", device.as_str()));
+        let identity_line = self.identity_line.clone();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let owned: std::os::fd::OwnedFd = fd.into();
+            let mut stream = std::fs::File::from(owned);
+            let default_channel =
+                batch3::uuid_bytes(batch3::BLUETOOTH_DEFAULT_CHANNEL)
+                    .unwrap_or([0u8; 16]);
+            let _ = stream.write_all(&batch3::version_frame());
+            if let Some(frame) = batch3::encode_frame(
+                batch3::MUX_WRITE,
+                &default_channel,
+                identity_line.as_bytes(),
+            ) {
+                let _ = stream.write_all(&frame);
+            }
+            let mut parser = batch3::MuxParser::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        for frame in parser.push(&buf[..n]) {
+                            if frame.msg_type == batch3::MUX_WRITE
+                                && frame.channel == default_channel
+                            {
+                                let text = String::from_utf8_lossy(&frame.payload);
+                                let who = serde_json::from_str::<Value>(text.trim())
+                                    .ok()
+                                    .and_then(|v| {
+                                        v["body"]["deviceName"]
+                                            .as_str()
+                                            .map(|n| n.to_string())
+                                    })
+                                    .unwrap_or_else(|| "unknown".to_string());
+                                log(&format!(
+                                    "bluetooth identity from {} ({} bytes);                                      plugin traffic over Bluetooth is not routed yet",
+                                    who,
+                                    frame.payload.len()
+                                ));
+                            } else {
+                                log(&format!(
+                                    "bluetooth frame type {} channel {} ({} bytes)",
+                                    frame.msg_type,
+                                    batch3::uuid_string(&frame.channel),
+                                    frame.payload.len()
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            log("bluetooth connection closed");
+        });
+    }
+
+    async fn request_disconnection(
+        &mut self,
+        _device: zbus::zvariant::OwnedObjectPath,
+    ) {
+    }
+
+    async fn release(&mut self) {}
+}
+
+impl Daemon {
+    /// Register the KDE Connect RFCOMM profile with BlueZ. Only
+    /// ever called when the user switched Bluetooth on; the
+    /// registration lives as long as the stored connection.
+    async fn start_bluetooth(self: &Arc<Self>) {
+        {
+            let conn = self.bluetooth_conn.lock().await;
+            if conn.is_some() {
+                return;
+            }
+        }
+        let result: Result<zbus::Connection> = async {
+            let conn = zbus::Connection::system()
+                .await
+                .context("connect to the system D-Bus")?;
+            let disabled = self.disabled_set().await;
+            let identity_line =
+                Packet::identity(&self.identity, self.tcp_port, &disabled).to_line();
+            conn.object_server()
+                .at(
+                    "/io/github/shrljamil/hyprconnect/bluetooth",
+                    BtProfile { identity_line },
+                )
+                .await
+                .context("serve the BlueZ profile object")?;
+            let proxy = zbus::Proxy::new(
+                &conn,
+                "org.bluez",
+                "/org/bluez",
+                "org.bluez.ProfileManager1",
+            )
+            .await
+            .context("BlueZ profile manager")?;
+            let mut options: HashMap<&str, zbus::zvariant::Value<'_>> =
+                HashMap::new();
+            options.insert("Name", "HyprConnect".into());
+            options.insert("Role", "server".into());
+            options.insert("RequireAuthentication", true.into());
+            options.insert("RequireAuthorization", false.into());
+            options.insert("AutoConnect", false.into());
+            proxy
+                .call::<_, _, ()>(
+                    "RegisterProfile",
+                    &(
+                        zbus::zvariant::ObjectPath::try_from(
+                            "/io/github/shrljamil/hyprconnect/bluetooth",
+                        )?,
+                        batch3::BLUETOOTH_SERVICE_UUID,
+                        options,
+                    ),
+                )
+                .await
+                .context("register the KDE Connect Bluetooth profile")?;
+            Ok(conn)
+        }
+        .await;
+        match result {
+            Ok(conn) => {
+                *self.bluetooth_conn.lock().await = Some(conn);
+                log("bluetooth profile registered (identity exchange only)");
+            }
+            Err(e) => log(&format!("bluetooth unavailable: {:#}", e)),
+        }
+    }
+}
 
 async fn control_task(daemon: Arc<Daemon>, path: PathBuf) {
     let _ = std::fs::remove_file(&path);
@@ -3239,6 +4572,7 @@ async fn control_task(daemon: Arc<Daemon>, path: PathBuf) {
                         "presenterMonitor": monitor,
                         "monitors": hypr_monitor_names().await,
                         "plugins": plugins,
+                        "batch3": daemon.batch3_json().await,
                     }))
                 }
                 "set_plugin" => {
@@ -3303,6 +4637,127 @@ async fn control_task(daemon: Arc<Daemon>, path: PathBuf) {
                         value.as_deref().unwrap_or("auto")
                     ));
                     Ok(json!({"ok": true, "presenterMonitor": value}))
+                }
+                "lock_phone" => {
+                    let locked = req["locked"].as_bool().unwrap_or(true);
+                    let sent = daemon
+                        .send_packet(
+                            device_id,
+                            Packet::new(
+                                "kdeconnect.lock.request",
+                                json!({ "setLocked": locked }),
+                            ),
+                        )
+                        .await;
+                    if sent {
+                        Ok(json!({"ok": true}))
+                    } else {
+                        Err(anyhow::anyhow!("device is not connected"))
+                    }
+                }
+                "phone_sink" => match req["name"].as_str() {
+                    Some(name) => {
+                        let mut body = json!({ "name": name });
+                        if let Some(v) = req["volume"].as_i64() {
+                            body["volume"] = json!(v);
+                        }
+                        if let Some(m) = req["muted"].as_bool() {
+                            body["muted"] = json!(m);
+                        }
+                        let sent = daemon
+                            .send_packet(
+                                device_id,
+                                Packet::new("kdeconnect.systemvolume.request", body),
+                            )
+                            .await;
+                        Ok(json!({"ok": sent}))
+                    }
+                    None => Err(anyhow::anyhow!("name required")),
+                },
+                "request_phone_sinks" => {
+                    daemon.request_phone_sinks(device_id).await;
+                    Ok(json!({"ok": true}))
+                }
+                "stop_find" => {
+                    daemon.stop_ring().await;
+                    Ok(json!({"ok": true}))
+                }
+                "send_desktop_notification" => {
+                    // The daemon send API for desktop -> phone
+                    // notifications (the monitor is the usual
+                    // source; this is for scripts and tests).
+                    let app = req["appName"].as_str().unwrap_or("HyprConnect");
+                    let title = req["title"].as_str().unwrap_or("");
+                    let text = req["text"].as_str().unwrap_or("");
+                    let id = daemon
+                        .forward_desktop_notification(app, title, text, 0)
+                        .await;
+                    Ok(json!({"ok": true, "id": id}))
+                }
+                "photo" if !daemon.plugin_on("photo").await => {
+                    Err(anyhow::anyhow!("photo plugin is disabled"))
+                }
+                "photo" => daemon.request_photo(device_id).await,
+                "share_input" => {
+                    // Ask the phone to accept (or stop accepting)
+                    // this desktop's keyboard and mouse. The app
+                    // sends this when its pointer lock engages and
+                    // releases; the input itself is the existing
+                    // mousepad control command.
+                    let enabled = req["enabled"].as_bool().unwrap_or(true);
+                    let sent = daemon
+                        .send_packet(
+                            device_id,
+                            Packet::new(
+                                "kdeconnect.shareinputdevices.request",
+                                json!({ "request": enabled }),
+                            ),
+                        )
+                        .await;
+                    Ok(json!({ "ok": sent }))
+                }
+                "set_trusted_networks" => {
+                    let enabled = req["enabled"].as_bool().unwrap_or(false);
+                    let ssids: Vec<String> = req["ssids"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str())
+                                .map(|v| v.trim().to_string())
+                                .filter(|v| !v.is_empty())
+                                .take(32)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    {
+                        let mut inner = daemon.inner.lock().await;
+                        inner.batch3.trusted_enabled = enabled;
+                        inner.batch3.trusted_ssids = ssids;
+                        inner.batch3.save(&daemon.state);
+                    }
+                    *daemon.ssid_cache.lock().await = None;
+                    log(&format!(
+                        "trusted networks {}",
+                        if enabled { "enabled" } else { "disabled" }
+                    ));
+                    Ok(json!({ "ok": true, "batch3": daemon.batch3_json().await }))
+                }
+                "set_bluetooth" => {
+                    let enabled = req["enabled"].as_bool().unwrap_or(false);
+                    {
+                        let mut inner = daemon.inner.lock().await;
+                        inner.batch3.bluetooth_enabled = enabled;
+                        inner.batch3.save(&daemon.state);
+                    }
+                    if enabled {
+                        let d = daemon.clone();
+                        tokio::spawn(async move { d.start_bluetooth().await });
+                    }
+                    Ok(json!({
+                        "ok": true,
+                        "batch3": daemon.batch3_json().await,
+                        "note": "disabling takes effect on daemon restart",
+                    }))
                 }
                 "send_file" if !daemon.plugin_on("share").await => {
                     Err(anyhow::anyhow!("file sharing plugin is disabled"))
@@ -3386,12 +4841,26 @@ async fn run_daemon() -> Result<()> {
             next_cmd_id: 1,
             presenter: PresenterState::default(),
             mousepad_acc: (0.0, 0.0),
+            phone_sinks: HashMap::new(),
+            connectivity: HashMap::new(),
+            remote_locked: HashMap::new(),
+            sftp_roots: HashMap::new(),
+            desktop_notifs: Vec::new(),
+            desktop_notif_server_ids: HashMap::new(),
+            suppressed_closes: HashSet::new(),
+            mirrored_recent: Vec::new(),
+            next_desktop_notif: 0,
+            batch3: Batch3Config::load(&dir),
+            share_input: HashMap::new(),
         }),
         clipboard: clipboard_handle,
         dot: dot::spawn(|msg| log(msg)),
         pointer: pointer::spawn(|msg| log(msg)),
         last_clipboard: Mutex::new(None),
         dbus: Mutex::new(None),
+        ring: Mutex::new(None),
+        ssid_cache: Mutex::new(None),
+        bluetooth_conn: Mutex::new(None),
     });
 
     log(&format!(
@@ -3413,10 +4882,15 @@ async fn run_daemon() -> Result<()> {
         dir.join("control.sock"),
     ));
     tokio::spawn(daemon.clone().notif_signal_loop());
+    tokio::spawn(daemon.clone().desktop_notif_monitor_loop());
     tokio::spawn(daemon.clone().mpris_bridge_loop());
     tokio::spawn(daemon.clone().sink_watch_loop());
     tokio::spawn(daemon.clone().presenter_pointer_loop());
     tokio::spawn(daemon.clone().mousepad_flush_loop());
+    if daemon.inner.lock().await.batch3.bluetooth_enabled {
+        let d = daemon.clone();
+        tokio::spawn(async move { d.start_bluetooth().await });
+    }
     {
         let d = daemon.clone();
         tokio::spawn(async move {
@@ -3513,9 +4987,14 @@ async fn main() -> Result<()> {
         "devices" => cli_command(json!({"cmd": "devices"})).await,
         "commands" => cli_command(json!({"cmd": "get_commands"})).await,
         "monitor" => cli_monitor().await,
-        "pair" | "accept" | "reject" | "unpair" | "mount" | "unmount" | "ring" => {
+        "pair" | "accept" | "reject" | "unpair" | "mount" | "unmount" | "ring" | "photo" => {
             let device = args.get(1).context("device id required")?;
             cli_command(json!({"cmd": cmd, "deviceId": device})).await
+        }
+        "lock" => {
+            let device = args.get(1).context("device id required")?;
+            cli_command(json!({"cmd": "lock_phone", "deviceId": device, "locked": true}))
+                .await
         }
         "ping" => {
             let device = args.get(1).context("device id required")?;
@@ -3537,7 +5016,7 @@ async fn main() -> Result<()> {
         "update" => update_command(args.iter().any(|a| a == "--check")).await,
         other => {
             eprintln!("unknown command: {}", other);
-            eprintln!("usage: hyprconnect [run|devices|monitor|pair|accept|reject|unpair|mount|unmount|ping|send|version|update] [deviceId] [path]");
+            eprintln!("usage: hyprconnect [run|devices|monitor|pair|accept|reject|unpair|mount|unmount|ring|lock|ping|photo|send|version|update] [deviceId] [path]");
             std::process::exit(2);
         }
     }
@@ -3545,10 +5024,18 @@ async fn main() -> Result<()> {
 
 /// Destination for a received file: ~/Downloads with the peer's
 /// file name reduced to its base name, deduplicated as "name (n)".
-fn unique_download_path(filename: &str) -> PathBuf {
+fn downloads_dir() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    let dir = PathBuf::from(home).join("Downloads");
-    let _ = std::fs::create_dir_all(&dir);
+    PathBuf::from(home).join("Downloads")
+}
+
+fn pictures_dir() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+    PathBuf::from(home).join("Pictures")
+}
+
+fn unique_path_in(dir: &std::path::Path, filename: &str) -> PathBuf {
+    let _ = std::fs::create_dir_all(dir);
     let clean = std::path::Path::new(filename)
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
@@ -4186,6 +5673,30 @@ impl Daemon {
             }
             "systemvolume" => {
                 self.send_sink_list(device_id).await;
+                self.request_phone_sinks(device_id).await;
+            }
+            "lockdevice" => {
+                self.send_packet(
+                    device_id,
+                    Packet::new(
+                        "kdeconnect.lock.request",
+                        json!({ "requestLocked": true }),
+                    ),
+                )
+                .await;
+            }
+            "receivenotifications" => {
+                let cached = {
+                    let inner = self.inner.lock().await;
+                    inner.desktop_notifs.clone()
+                };
+                for body in cached {
+                    self.send_packet(
+                        device_id,
+                        Packet::new("kdeconnect.notification", body),
+                    )
+                    .await;
+                }
             }
             "sftp" => {
                 self.request_sftp(device_id).await;

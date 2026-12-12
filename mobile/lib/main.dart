@@ -116,6 +116,90 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  bool _shareHandling = false;
+
+  /// Share-sheet content arrived: send it straight away when
+  /// exactly one paired device is connected, ask which device
+  /// when several are, and say so when none is.
+  void _maybeHandleShare() {
+    if (_shareHandling || _appState.pendingShare == null) return;
+    _shareHandling = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final pending = _appState.pendingShare;
+        if (pending == null || !mounted) return;
+        final targets = _appState.shareTargets;
+        if (targets.length == 1) {
+          final target = targets.single;
+          final ok = await _appState.sendPendingShare(target.deviceId);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                ok
+                    ? context.l10n.shareSent(target.name)
+                    : context.l10n.shareFailed(target.name),
+              ),
+            ),
+          );
+          return;
+        }
+        final l = context.l10n;
+        final summary = [
+          if (pending.files.isNotEmpty) l.shareFilesCount(pending.files.length),
+          if (pending.text != null && pending.text!.isNotEmpty) pending.text!,
+        ].join('\n');
+        final chosen = await showDialog<DeviceListEntry>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(l.shareTitle),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (summary.isNotEmpty) ...[
+                  Text(summary, maxLines: 4, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 12),
+                ],
+                Text(targets.isEmpty ? l.shareNoDevice : l.shareChooseDevice),
+                for (final target in targets)
+                  ListTile(
+                    leading: const Icon(Icons.devices),
+                    title: Text(target.name),
+                    onTap: () => Navigator.of(context).pop(target),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(l.cancel),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (chosen == null) {
+          await _appState.dismissPendingShare();
+        } else {
+          final ok = await _appState.sendPendingShare(chosen.deviceId);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                ok
+                    ? context.l10n.shareSent(chosen.name)
+                    : context.l10n.shareFailed(chosen.name),
+              ),
+            ),
+          );
+        }
+      } finally {
+        _shareHandling = false;
+      }
+    });
+  }
+
   bool _isPaired(DeviceListEntry entry) {
     final conn = _appState.connectionFor(entry.deviceId);
     return entry.trusted || (conn?.isPaired ?? false);
@@ -126,6 +210,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return AnimatedBuilder(
       animation: _appState,
       builder: (context, _) {
+        _maybeHandleShare();
         if (_appState.setupGateRequired) {
           return SetupGatePage(appState: _appState);
         }

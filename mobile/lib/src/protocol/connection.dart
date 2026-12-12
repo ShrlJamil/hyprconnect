@@ -401,6 +401,17 @@ class DeviceConnection {
     await sendPacket(Packet.now('kdeconnect.clipboard', {'content': content}));
   }
 
+  /// Share plain text or a link (kdeconnect.share.request with
+  /// a "text" or "url" body, no payload), the shape the stock
+  /// app sends from the Android share sheet.
+  Future<void> sendShareText(String text) async {
+    await sendPacket(Packet.now('kdeconnect.share.request', {'text': text}));
+  }
+
+  Future<void> sendShareUrl(String url) async {
+    await sendPacket(Packet.now('kdeconnect.share.request', {'url': url}));
+  }
+
   /// Offer a file to the peer (kdeconnect.share.request + payload).
   /// Mirrors the daemon's send_file: listen on a payload port, send
   /// the share packet naming it, then serve [bytes] over one TLS
@@ -409,6 +420,27 @@ class DeviceConnection {
   /// reports bytes streamed so the UI can show progress.
   Future<void> sendFile({
     required String filename,
+    required int size,
+    required Stream<List<int>> bytes,
+    void Function(int sent)? onProgress,
+  }) {
+    return sendPayloadPacket(
+      type: 'kdeconnect.share.request',
+      body: {'filename': filename},
+      size: size,
+      bytes: bytes,
+      onProgress: onProgress,
+    );
+  }
+
+  /// Send one packet carrying a payload: a file share, a
+  /// notification icon, album art. The packet names a payload
+  /// port, the peer connects there, and [bytes] stream over a
+  /// second TLS connection where this side is the server, with
+  /// the peer certificate CN checked, exactly like KDE Connect.
+  Future<void> sendPayloadPacket({
+    required String type,
+    required Map<String, dynamic> body,
     required int size,
     required Stream<List<int>> bytes,
     void Function(int sent)? onProgress,
@@ -435,8 +467,8 @@ class DeviceConnection {
       await sendPacket(
         Packet(
           id: DateTime.now().millisecondsSinceEpoch,
-          type: 'kdeconnect.share.request',
-          body: {'filename': filename},
+          type: type,
+          body: body,
           payloadSize: size,
           payloadTransferInfo: {'port': server.port},
         ),
@@ -755,6 +787,46 @@ class DeviceConnection {
         );
       }
       return out.takeBytes();
+    } finally {
+      await secure.close();
+    }
+  }
+
+  /// Stream bytes to a payload port the peer named in a request
+  /// packet (the photo plugin: the desktop names a port, this
+  /// phone connects there as the TLS client and streams the
+  /// image; the size is whatever the stream yields, ended by
+  /// closing). Peer certificate CN is checked like every other
+  /// payload connection.
+  Future<void> sendStreamToPayloadPort({
+    required int port,
+    required Stream<List<int>> bytes,
+  }) async {
+    final peerId = remoteDeviceId;
+    final address = remoteAddress;
+    if (peerId == null || address == null) {
+      throw StateError('not connected');
+    }
+    final raw = await _connectToPeer(address, port);
+    final secure = await SecureSocket.secure(
+      raw,
+      host: peerId,
+      context: _clientContext(),
+      onBadCertificate: (_) => true,
+    ).timeout(const Duration(seconds: 10));
+    try {
+      final presented = secure.peerCertificate;
+      if (presented == null) {
+        throw const SocketException('payload peer presented no certificate');
+      }
+      final info = LocalIdentity.certInfo(presented.der);
+      if (info.commonName != peerId) {
+        throw SocketException(
+          'payload peer CN ${info.commonName} is not $peerId',
+        );
+      }
+      await secure.addStream(bytes);
+      await secure.flush();
     } finally {
       await secure.close();
     }

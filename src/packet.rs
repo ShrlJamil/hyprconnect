@@ -40,6 +40,25 @@ pub const INCOMING_CAPABILITIES: &[&str] = &[
     "kdeconnect.mousepad.request",
     "kdeconnect.runcommand.request",
     "kdeconnect.battery",
+    // Batch 2 (additive, KDE plugin packet types): the phone
+    // publishes its own volume sinks, asks this desktop to lock
+    // or ring, reports its lock state and cellular signal, and
+    // asks for this desktop's notifications.
+    "kdeconnect.systemvolume",
+    "kdeconnect.lock",
+    "kdeconnect.lock.request",
+    "kdeconnect.findthisdevice.request",
+    "kdeconnect.findthisdevice",
+    "kdeconnect.connectivity_report",
+    "kdeconnect.notification.request",
+    // Batch 3: a photo taken on the phone comes back as a
+    // kdeconnect.photo payload, the phone reports shared-input
+    // state and its keyboard state, and it may ask this desktop
+    // to start sharing its input devices.
+    "kdeconnect.photo",
+    "kdeconnect.shareinputdevices",
+    "kdeconnect.shareinputdevices.request",
+    "kdeconnect.mousepad.keyboardstate",
 ];
 pub const OUTGOING_CAPABILITIES: &[&str] = &[
     "kdeconnect.ping",
@@ -59,6 +78,19 @@ pub const OUTGOING_CAPABILITIES: &[&str] = &[
     "kdeconnect.runcommand.output",
     "kdeconnect.mousepad.request",
     "kdeconnect.presenter",
+    // Batch 2, desktop -> phone direction of the same plugins.
+    "kdeconnect.systemvolume.request",
+    "kdeconnect.lock",
+    "kdeconnect.lock.request",
+    "kdeconnect.notification",
+    // Batch 3: ask the phone for a photo, ask it to accept this
+    // desktop's keyboard and mouse (the input itself then rides
+    // kdeconnect.mousepad.request, already advertised above), and
+    // report this desktop's keyboard state.
+    "kdeconnect.photo",
+    "kdeconnect.shareinputdevices",
+    "kdeconnect.shareinputdevices.request",
+    "kdeconnect.mousepad.keyboardstate",
 ];
 
 pub fn now_ms() -> i64 {
@@ -131,17 +163,36 @@ pub const PLUGIN_NAMES: &[&str] = &[
     "battery",
     "findmyphone",
     "runcommand",
+    "receivenotifications",
+    "findthisdevice",
+    "lockdevice",
+    "connectivityreport",
+    "photo",
+    "shareinputdevices",
 ];
 
 /// Which plugin a packet type belongs to (None = core traffic that
-/// is never gated: identity, pairing, ping).
+/// is never gated: identity, pairing, ping). Direction matters for
+/// the notification packets: phone -> desktop is the notification
+/// plugin, desktop -> phone is receivenotifications (the stock
+/// app's ReceiveNotificationsPlugin / desktop SendNotifications),
+/// and a notification.request means "send me yours" in whichever
+/// direction it travels.
 pub fn plugin_for_packet(ptype: &str) -> Option<&'static str> {
+    plugin_for_packet_dir(ptype, true)
+}
+
+pub fn plugin_for_packet_dir(ptype: &str, incoming: bool) -> Option<&'static str> {
     Some(match ptype {
         "kdeconnect.clipboard" | "kdeconnect.clipboard.connect" => "clipboard",
         "kdeconnect.share.request" => "share",
-        "kdeconnect.notification"
-        | "kdeconnect.notification.request"
-        | "kdeconnect.notification.action"
+        "kdeconnect.notification" => {
+            if incoming { "notification" } else { "receivenotifications" }
+        }
+        "kdeconnect.notification.request" => {
+            if incoming { "receivenotifications" } else { "notification" }
+        }
+        "kdeconnect.notification.action"
         | "kdeconnect.notification.reply" => "notification",
         "kdeconnect.mpris" | "kdeconnect.mpris.request" => "mpris",
         "kdeconnect.systemvolume" | "kdeconnect.systemvolume.request" => {
@@ -152,6 +203,15 @@ pub fn plugin_for_packet(ptype: &str) -> Option<&'static str> {
         "kdeconnect.mousepad.request" => "remoteinput",
         "kdeconnect.battery" | "kdeconnect.battery.request" => "battery",
         "kdeconnect.findmyphone.request" => "findmyphone",
+        "kdeconnect.findthisdevice.request" | "kdeconnect.findthisdevice" => {
+            "findthisdevice"
+        }
+        "kdeconnect.lock" | "kdeconnect.lock.request" => "lockdevice",
+        "kdeconnect.connectivity_report" => "connectivityreport",
+        "kdeconnect.photo" => "photo",
+        "kdeconnect.shareinputdevices"
+        | "kdeconnect.shareinputdevices.request"
+        | "kdeconnect.mousepad.keyboardstate" => "shareinputdevices",
         _ => return None,
     })
 }
@@ -160,17 +220,17 @@ pub fn plugin_for_packet(ptype: &str) -> Option<&'static str> {
 pub fn capabilities(
     disabled_plugins: &HashSet<String>,
 ) -> (Vec<&'static str>, Vec<&'static str>) {
-    let filt = |list: &[&'static str]| -> Vec<&'static str> {
+    let filt = |list: &[&'static str], incoming: bool| -> Vec<&'static str> {
         list.iter()
             .copied()
             .filter(|t| {
-                plugin_for_packet(t)
+                plugin_for_packet_dir(t, incoming)
                     .map_or(true, |pl| !disabled_plugins.contains(pl))
             })
             .collect()
     };
     (
-        filt(INCOMING_CAPABILITIES),
-        filt(OUTGOING_CAPABILITIES),
+        filt(INCOMING_CAPABILITIES, true),
+        filt(OUTGOING_CAPABILITIES, false),
     )
 }

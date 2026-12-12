@@ -50,6 +50,12 @@ class Discovery {
   final Map<String, RawDatagramSocket> _ifaceSockets = {};
   bool _refreshingIfaces = false;
 
+  /// Trusted networks gate: while false, identity broadcasts
+  /// stop, so paired desktops neither see nor reach this phone
+  /// on an untrusted network. Listening continues, so returning
+  /// to a trusted network is noticed at once.
+  bool advertising = true;
+
   Timer? _timer;
   final _controller = StreamController<DiscoveredDevice>.broadcast();
 
@@ -133,6 +139,7 @@ class Discovery {
   }
 
   void broadcastIdentity() {
+    if (!advertising) return;
     unawaited(_refreshInterfaceSockets());
     final data = _identityData();
     final socket = _socket;

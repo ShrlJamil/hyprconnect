@@ -25,6 +25,7 @@ class SetupGatePage extends StatefulWidget {
 class _SetupGatePageState extends State<SetupGatePage>
     with WidgetsBindingObserver {
   bool? _batteryOk;
+  bool? _notificationOk;
   bool _autostartOpened = false;
   bool _autostartConfirmed = false;
 
@@ -33,6 +34,7 @@ class _SetupGatePageState extends State<SetupGatePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkBattery();
+    _checkNotification();
   }
 
   @override
@@ -43,7 +45,10 @@ class _SetupGatePageState extends State<SetupGatePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _checkBattery();
+    if (state == AppLifecycleState.resumed) {
+      _checkBattery();
+      _checkNotification();
+    }
   }
 
   Future<void> _checkBattery() async {
@@ -51,11 +56,17 @@ class _SetupGatePageState extends State<SetupGatePage>
     if (mounted) setState(() => _batteryOk = ok);
   }
 
+  Future<void> _checkNotification() async {
+    final ok = await NativeBridge.hasNotificationAccess();
+    if (mounted) setState(() => _notificationOk = ok);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final batteryOk = _batteryOk ?? false;
-    final canContinue = batteryOk && _autostartConfirmed;
+    final notificationOk = _notificationOk ?? false;
+    final canContinue = batteryOk && notificationOk && _autostartConfirmed;
     return Scaffold(
       appBar: AppBar(title: Text(l.setupTitle)),
       body: ListView(
@@ -75,12 +86,31 @@ class _SetupGatePageState extends State<SetupGatePage>
                 : TextButton(
                     onPressed: () async {
                       await NativeBridge.openBatteryOptimizationSettings();
-                      await Future<void>.delayed(
-                        const Duration(seconds: 1),
-                      );
+                      await Future<void>.delayed(const Duration(seconds: 1));
                       await _checkBattery();
                     },
                     child: Text(l.batteryAllow),
+                  ),
+          ),
+          const Divider(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.notifications_active, size: 36),
+            title: Text(l.notificationAccess),
+            subtitle: Text(
+              notificationOk
+                  ? l.notificationAccessGranted
+                  : l.notificationAccessBody,
+            ),
+            trailing: notificationOk
+                ? const Icon(Icons.check_circle, color: Colors.green)
+                : TextButton(
+                    onPressed: () async {
+                      await NativeBridge.openNotificationAccessSettings();
+                      await Future<void>.delayed(const Duration(seconds: 1));
+                      await _checkNotification();
+                    },
+                    child: Text(l.notificationAccessOpen),
                   ),
           ),
           const Divider(),
@@ -93,8 +123,7 @@ class _SetupGatePageState extends State<SetupGatePage>
                 ? const Icon(Icons.check_circle, color: Colors.green)
                 : TextButton(
                     onPressed: () async {
-                      final opened =
-                          await NativeBridge.openAutostartSettings();
+                      final opened = await NativeBridge.openAutostartSettings();
                       if (opened && mounted) {
                         setState(() => _autostartOpened = true);
                       }

@@ -284,6 +284,13 @@ class AppState extends ChangeNotifier {
   Future<void> initialize() async {
     if (_started) return;
     _started = true;
+    // Phone notifications and media sessions arrive from the
+    // native listener service; register before anything can
+    // connect, then flush whatever it buffered during startup.
+    NativeBridge.onPhoneNotification = _forwardPhoneNotification;
+    NativeBridge.onPhonePlayerList = _forwardPhonePlayerList;
+    NativeBridge.onPhoneMediaState = _forwardPhoneMediaState;
+    unawaited(NativeBridge.signalEventsReady());
     try {
       final appDir = await getApplicationDocumentsDirectory();
       _appDir = appDir;
@@ -426,6 +433,14 @@ class AppState extends ChangeNotifier {
           }
         case 'kdeconnect.sftp.request':
           await _handleSftpRequest(conn);
+        case 'kdeconnect.notification.request':
+          await _handleNotificationRequest(conn, packet);
+        case 'kdeconnect.notification.action':
+          await _handleNotificationAction(conn, packet);
+        case 'kdeconnect.notification.reply':
+          await _handleNotificationReply(conn, packet);
+        case 'kdeconnect.mpris.request':
+          await _handlePhoneMediaRequest(conn, packet);
       }
     } catch (e) {
       _logLine('Failed to handle ${packet.type}: $e');
@@ -630,10 +645,7 @@ class AppState extends ChangeNotifier {
   /// send the kdeconnect.battery packet the daemon stores for
   /// the desktop's device page. [force] bypasses the unchanged
   /// check for explicit requests.
-  Future<void> _sendBattery(
-    DeviceConnection conn, {
-    bool force = false,
-  }) async {
+  Future<void> _sendBattery(DeviceConnection conn, {bool force = false}) async {
     if (!conn.isPaired || conn.disabledPlugins.contains('battery')) return;
     final status = await NativeBridge.batteryStatus();
     if (status == null) return;
@@ -792,6 +804,12 @@ class AppState extends ChangeNotifier {
       } else {
         unawaited(NativeBridge.cancelPairingNotification(id));
       }
+      if (state == PairState.paired) {
+        // A freshly paired (or reconnected) desktop gets the
+        // phone's current media players at once; notifications
+        // are resent when it asks, which it does on connect.
+        unawaited(_sendPhoneMediaSnapshot(conn));
+      }
       notifyListeners();
     });
     conn.packets.listen(
@@ -811,6 +829,159 @@ class AppState extends ChangeNotifier {
       },
     );
     notifyListeners();
+  }
+
+  /// Connections that may receive one plugin's packets: paired,
+  /// connected, and with the plugin enabled for that device.
+  Iterable<DeviceConnection> _pluginTargets(String pluginId) {
+    return _connections.values.where((conn) {
+      final id = conn.remoteDeviceId;
+      return conn.isPaired &&
+          conn.isConnected &&
+          id != null &&
+          pluginSettings.isEnabled(id, pluginId);
+    });
+  }
+
+  /// Fire-and-forget send for forwarded events: a channel that
+  /// died between the target check and the write is not an
+  /// error worth surfacing.
+  Future<void> _sendQuietly(DeviceConnection conn, Packet packet) async {
+    try {
+      await conn.sendPacket(packet);
+    } catch (_) {}
+  }
+
+  /// A notification was posted or removed on this phone:
+  /// forward it to every paired desktop, exactly as the stock
+  /// app does.
+  void _forwardPhoneNotification(Map<String, dynamic> body) {
+    final packet = Packet.now('kdeconnect.notification', body);
+    for (final conn in _pluginTargets('notification')) {
+      unawaited(_sendQuietly(conn, packet));
+    }
+  }
+
+  void _forwardPhonePlayerList(List<String> players) {
+    final packet = Packet.now('kdeconnect.mpris', {'playerList': players});
+    for (final conn in _pluginTargets('mpris')) {
+      unawaited(_sendQuietly(conn, packet));
+    }
+  }
+
+  void _forwardPhoneMediaState(Map<String, dynamic> body) {
+    final packet = Packet.now('kdeconnect.mpris', body);
+    for (final conn in _pluginTargets('mpris')) {
+      unawaited(_sendQuietly(conn, packet));
+    }
+  }
+
+  /// Send the phone's media player list and every player's
+  /// state to one desktop.
+  Future<void> _sendPhoneMediaSnapshot(DeviceConnection conn) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !pluginSettings.isEnabled(id, 'mpris')) return;
+    final snapshot = await NativeBridge.mediaSnapshot();
+    await conn.sendPacket(
+      Packet.now('kdeconnect.mpris', {'playerList': snapshot.playerList}),
+    );
+    for (final state in snapshot.states) {
+      await conn.sendPacket(Packet.now('kdeconnect.mpris', state));
+    }
+  }
+
+  /// The desktop asked for the active notifications (it does on
+  /// every connect): resend the shade as silent entries.
+  Future<void> _handleNotificationRequest(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    if (packet.body['request'] != true) return;
+    final id = conn.remoteDeviceId;
+    if (id == null || !pluginSettings.isEnabled(id, 'notification')) return;
+    for (final body in await NativeBridge.activeNotifications()) {
+      await conn.sendPacket(Packet.now('kdeconnect.notification', body));
+    }
+  }
+
+  /// A notification action button was clicked on the desktop.
+  Future<void> _handleNotificationAction(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    final id = packet.body['id'] as String?;
+    final action = packet.body['action'] as String?;
+    if (id == null || action == null) return;
+    final done = await NativeBridge.notificationAction(id: id, action: action);
+    _logLine('Notification action "$action" ${done ? 'fired' : 'not found'}');
+  }
+
+  /// An inline reply was typed on the desktop.
+  Future<void> _handleNotificationReply(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    final replyId = packet.body['requestReplyId'] as String?;
+    final message = packet.body['message'] as String?;
+    if (replyId == null || message == null) return;
+    final done = await NativeBridge.notificationReply(
+      requestReplyId: replyId,
+      message: message,
+    );
+    _logLine('Notification reply ${done ? 'sent' : 'not found'}');
+  }
+
+  /// A kdeconnect.mpris.request from the desktop. Two kinds
+  /// share the type: the desktop asking about its own players
+  /// is answered by the daemon, never sent here; what arrives
+  /// here drives this phone's players (transport actions, seek,
+  /// volume) or asks for their state.
+  Future<void> _handlePhoneMediaRequest(
+    DeviceConnection conn,
+    Packet packet,
+  ) async {
+    final id = conn.remoteDeviceId;
+    if (id == null || !pluginSettings.isEnabled(id, 'mpris')) return;
+    final body = packet.body;
+    if (body['requestPlayerList'] == true) {
+      await _sendPhoneMediaSnapshot(conn);
+      return;
+    }
+    final player = body['player'] as String?;
+    if (player == null) return;
+    if (body['requestNowPlaying'] == true || body['requestVolume'] == true) {
+      final snapshot = await NativeBridge.mediaSnapshot();
+      for (final state in snapshot.states) {
+        if (state['player'] == player) {
+          await conn.sendPacket(Packet.now('kdeconnect.mpris', state));
+        }
+      }
+      return;
+    }
+    final action = body['action'] as String?;
+    if (action != null) {
+      await NativeBridge.mediaControl(player: player, action: action);
+    } else if (body['setVolume'] is num) {
+      await NativeBridge.mediaControl(
+        player: player,
+        action: 'SetVolume',
+        value: (body['setVolume'] as num).toInt(),
+      );
+    } else if (body['SetPosition'] is num) {
+      await NativeBridge.mediaControl(
+        player: player,
+        action: 'SetPosition',
+        value: (body['SetPosition'] as num).toInt(),
+      );
+    } else if (body['Seek'] is num) {
+      await NativeBridge.mediaControl(
+        player: player,
+        action: 'Seek',
+        value: (body['Seek'] as num).toInt(),
+      );
+    }
+    // Album-art pulls (albumArtUrl) are not answered yet: the
+    // phone publishes no art URL, so the daemon never asks.
   }
 
   void _logLine(String line) {

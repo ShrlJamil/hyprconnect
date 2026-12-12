@@ -667,7 +667,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setupIntro =>
-      'Two system switches keep HyprConnect connected in the background. Both have to be on before you can continue.';
+      'Three system switches keep HyprConnect connected in the background. All of them have to be on before you can continue.';
 
   @override
   String get autostartConfirm => 'I have turned Autostart on for this app';
@@ -708,4 +708,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get updatePermissionHint =>
       'Allow installs from this app on the settings page that opened, then come back and tap Install again.';
+
+  @override
+  String get notificationAccess => 'Notification access';
+
+  @override
+  String get notificationAccessBody =>
+      'Lets HyprConnect show this phone\'s notifications on your desktop and let the desktop control music playing here.';
+
+  @override
+  String get notificationAccessGranted =>
+      'Granted. Notifications and music from this phone can reach your desktop.';
+
+  @override
+  String get notificationAccessMissing =>
+      'Not granted yet. Without it, notifications and music from this phone cannot reach your desktop.';
+
+  @override
+  String get notificationAccessOpen => 'Open';
 }

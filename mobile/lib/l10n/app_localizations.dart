@@ -1301,7 +1301,7 @@ abstract class AppLocalizations {
   /// No description provided for @setupIntro.
   ///
   /// In en, this message translates to:
-  /// **'Two system switches keep HyprConnect connected in the background. Both have to be on before you can continue.'**
+  /// **'Three system switches keep HyprConnect connected in the background. All of them have to be on before you can continue.'**
   String get setupIntro;
 
   /// No description provided for @autostartConfirm.
@@ -1381,6 +1381,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allow installs from this app on the settings page that opened, then come back and tap Install again.'**
   String get updatePermissionHint;
+
+  /// No description provided for @notificationAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification access'**
+  String get notificationAccess;
+
+  /// No description provided for @notificationAccessBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Lets HyprConnect show this phone\'s notifications on your desktop and let the desktop control music playing here.'**
+  String get notificationAccessBody;
+
+  /// No description provided for @notificationAccessGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Granted. Notifications and music from this phone can reach your desktop.'**
+  String get notificationAccessGranted;
+
+  /// No description provided for @notificationAccessMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Not granted yet. Without it, notifications and music from this phone cannot reach your desktop.'**
+  String get notificationAccessMissing;
+
+  /// No description provided for @notificationAccessOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get notificationAccessOpen;
 }
 
 class _AppLocalizationsDelegate

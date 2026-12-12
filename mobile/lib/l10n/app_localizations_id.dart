@@ -662,7 +662,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get setupIntro =>
-      'Dua sakelar sistem menjaga HyprConnect tetap tersambung di latar belakang. Keduanya harus menyala sebelum kamu bisa lanjut.';
+      'Tiga sakelar sistem menjaga HyprConnect tetap tersambung di latar belakang. Semuanya harus menyala sebelum kamu bisa lanjut.';
 
   @override
   String get autostartConfirm =>
@@ -704,4 +704,22 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get updatePermissionHint =>
       'Izinkan pemasangan dari aplikasi ini di halaman pengaturan yang terbuka, lalu kembali dan ketuk Pasang lagi.';
+
+  @override
+  String get notificationAccess => 'Akses notifikasi';
+
+  @override
+  String get notificationAccessBody =>
+      'Memungkinkan HyprConnect menampilkan notifikasi HP ini di desktopmu dan membiarkan desktop mengendalikan musik yang berputar di sini.';
+
+  @override
+  String get notificationAccessGranted =>
+      'Sudah diberikan. Notifikasi dan musik dari HP ini bisa sampai ke desktopmu.';
+
+  @override
+  String get notificationAccessMissing =>
+      'Belum diberikan. Tanpa akses ini, notifikasi dan musik dari HP ini tidak bisa sampai ke desktopmu.';
+
+  @override
+  String get notificationAccessOpen => 'Buka';
 }

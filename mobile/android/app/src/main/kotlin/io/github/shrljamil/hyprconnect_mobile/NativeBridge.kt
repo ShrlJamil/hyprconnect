@@ -47,6 +47,32 @@ object NativeBridge {
         channel?.invokeMethod("presenterVolumeKey", if (up) "up" else "down")
     }
 
+    /// Events from native components that run before the Dart
+    /// side has registered its handler (the notification listener
+    /// is bound by the system, possibly into a fresh process):
+    /// buffered here and flushed when Dart signals readiness, so
+    /// a notification posted during engine startup is not lost.
+    private val pendingEvents = ArrayDeque<Pair<String, Any?>>()
+
+    @Volatile
+    private var dartReady = false
+
+    /// Forward one native event to Dart, buffering until the Dart
+    /// handler exists. Always delivered on the main thread, which
+    /// is where the channel requires calls to happen.
+    fun emit(method: String, arguments: Any?) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            val ch = channel
+            if (!dartReady || ch == null) {
+                if (pendingEvents.size < 100) {
+                    pendingEvents.addLast(method to arguments)
+                }
+            } else {
+                ch.invokeMethod(method, arguments)
+            }
+        }
+    }
+
     fun register(engine: FlutterEngine, context: Context) {
         val app = context.applicationContext
         val methodChannel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)
@@ -161,6 +187,64 @@ object NativeBridge {
                     "stopSftpServer" -> {
                         SftpServer.stop()
                         result.success(null)
+                    }
+                    "eventsReady" -> {
+                        dartReady = true
+                        val ch = channel
+                        while (pendingEvents.isNotEmpty()) {
+                            val (method, arguments) = pendingEvents.removeFirst()
+                            ch?.invokeMethod(method, arguments)
+                        }
+                        result.success(null)
+                    }
+                    "hasNotificationAccess" -> {
+                        result.success(NotificationSyncService.hasAccess(app))
+                    }
+                    "openNotificationAccessSettings" -> {
+                        openNotificationAccessSettings(app)
+                        result.success(null)
+                    }
+                    "activeNotifications" -> {
+                        result.success(
+                            NotificationSyncService.instance
+                                ?.activeNotificationBodies()
+                                ?: emptyList<Map<String, Any?>>(),
+                        )
+                    }
+                    "mediaSnapshot" -> {
+                        result.success(
+                            NotificationSyncService.instance?.mediaSnapshot()
+                                ?: mapOf(
+                                    "playerList" to emptyList<String>(),
+                                    "states" to emptyList<Map<String, Any?>>(),
+                                ),
+                        )
+                    }
+                    "mediaControl" -> {
+                        val player = call.argument<String>("player") ?: ""
+                        val action = call.argument<String>("action") ?: ""
+                        val value = (call.argument<Number>("value") ?: 0).toLong()
+                        result.success(
+                            NotificationSyncService.instance
+                                ?.control(player, action, value) ?: false,
+                        )
+                    }
+                    "notificationAction" -> {
+                        val id = call.argument<String>("id") ?: ""
+                        val action = call.argument<String>("action") ?: ""
+                        result.success(
+                            NotificationSyncService.instance
+                                ?.performAction(id, action) ?: false,
+                        )
+                    }
+                    "notificationReply" -> {
+                        val replyId =
+                            call.argument<String>("requestReplyId") ?: ""
+                        val message = call.argument<String>("message") ?: ""
+                        result.success(
+                            NotificationSyncService.instance
+                                ?.performReply(replyId, message) ?: false,
+                        )
                     }
                     else -> result.notImplemented()
                 }
@@ -374,6 +458,23 @@ object NativeBridge {
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:${context.packageName}"),
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    /// The system page where the user grants notification
+    /// access, which the notification and multimedia plugins
+    /// need before the listener service is ever bound.
+    private fun openNotificationAccessSettings(context: Context) {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (e: Exception) {
+            context.startActivity(
+                Intent(Settings.ACTION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }
     }

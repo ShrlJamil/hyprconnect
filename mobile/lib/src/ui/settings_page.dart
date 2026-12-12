@@ -54,13 +54,11 @@ class SettingsPage extends StatelessWidget {
               ),
               ListTile(
                 title: Text(l.chooseTheme),
-                subtitle: Text(
-                  switch (prefs.themeMode) {
-                    ThemeMode.light => l.themeLight,
-                    ThemeMode.dark => l.themeDark,
-                    ThemeMode.system => l.themeSystem,
-                  },
-                ),
+                subtitle: Text(switch (prefs.themeMode) {
+                  ThemeMode.light => l.themeLight,
+                  ThemeMode.dark => l.themeDark,
+                  ThemeMode.system => l.themeSystem,
+                }),
                 onTap: () => _chooseTheme(context),
               ),
               ListTile(
@@ -68,6 +66,7 @@ class SettingsPage extends StatelessWidget {
                 subtitle: Text(l.persistentNotificationBody),
                 onTap: () => NativeBridge.openNotificationSettings(),
               ),
+              const _NotificationAccessTile(),
               ListTile(
                 title: Text(l.addDeviceByIp),
                 subtitle: Text(
@@ -177,5 +176,65 @@ class SettingsPage extends StatelessWidget {
       ),
     );
     if (picked != null) await appState.prefs.setThemeMode(picked);
+  }
+}
+
+/// The notification-access row: shows whether the grant the
+/// notification and multimedia plugins need is in place, and
+/// opens the system page that grants it. Rechecked whenever the
+/// app resumes, since the grant happens on a system page.
+class _NotificationAccessTile extends StatefulWidget {
+  const _NotificationAccessTile();
+
+  @override
+  State<_NotificationAccessTile> createState() =>
+      _NotificationAccessTileState();
+}
+
+class _NotificationAccessTileState extends State<_NotificationAccessTile>
+    with WidgetsBindingObserver {
+  bool? _granted;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    final granted = await NativeBridge.hasNotificationAccess();
+    if (mounted) setState(() => _granted = granted);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final granted = _granted ?? false;
+    return ListTile(
+      title: Text(l.notificationAccess),
+      subtitle: Text(
+        granted ? l.notificationAccessGranted : l.notificationAccessMissing,
+      ),
+      trailing: granted
+          ? const Icon(Icons.check_circle, color: Colors.green)
+          : null,
+      onTap: () async {
+        await NativeBridge.openNotificationAccessSettings();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        await _check();
+      },
+    );
   }
 }

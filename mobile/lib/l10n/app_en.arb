@@ -295,7 +295,7 @@
   "moreSettings": "More settings",
   "moreSettingsBody": "Each device's own settings can be found under Plugin settings on that device's page.",
   "setupTitle": "Before you start",
-  "setupIntro": "Two system switches keep HyprConnect connected in the background. Both have to be on before you can continue.",
+  "setupIntro": "Three system switches keep HyprConnect connected in the background. All of them have to be on before you can continue.",
   "autostartConfirm": "I have turned Autostart on for this app",
   "setupContinue": "Continue",
   "checkForUpdates": "Check for updates",
@@ -308,5 +308,10 @@
   "updateCheckFailed": "Could not check for updates.",
   "updateFailed": "The update could not be downloaded.",
   "updateReady": "The update is downloaded and ready to install.",
-  "updatePermissionHint": "Allow installs from this app on the settings page that opened, then come back and tap Install again."
+  "updatePermissionHint": "Allow installs from this app on the settings page that opened, then come back and tap Install again.",
+  "notificationAccess": "Notification access",
+  "notificationAccessBody": "Lets HyprConnect show this phone's notifications on your desktop and let the desktop control music playing here.",
+  "notificationAccessGranted": "Granted. Notifications and music from this phone can reach your desktop.",
+  "notificationAccessMissing": "Not granted yet. Without it, notifications and music from this phone cannot reach your desktop.",
+  "notificationAccessOpen": "Open"
 }

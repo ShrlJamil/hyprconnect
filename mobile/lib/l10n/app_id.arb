@@ -295,7 +295,7 @@
   "moreSettings": "Pengaturan selebihnya",
   "moreSettingsBody": "Pengaturan tiap peranti bisa ditemukan di Pengaturan plugin pada halaman peranti itu.",
   "setupTitle": "Sebelum mulai",
-  "setupIntro": "Dua sakelar sistem menjaga HyprConnect tetap tersambung di latar belakang. Keduanya harus menyala sebelum kamu bisa lanjut.",
+  "setupIntro": "Tiga sakelar sistem menjaga HyprConnect tetap tersambung di latar belakang. Semuanya harus menyala sebelum kamu bisa lanjut.",
   "autostartConfirm": "Saya sudah menyalakan Autostart untuk aplikasi ini",
   "setupContinue": "Lanjut",
   "checkForUpdates": "Periksa pembaruan",
@@ -308,5 +308,10 @@
   "updatePermissionHint": "Izinkan pemasangan dari aplikasi ini di halaman pengaturan yang terbuka, lalu kembali dan ketuk Pasang lagi.",
   "updateUpToDate": "Kamu sudah memakai versi terbaru.",
   "updateCheckFailed": "Tidak bisa memeriksa pembaruan.",
-  "updateFailed": "Pembaruan gagal diunduh."
+  "updateFailed": "Pembaruan gagal diunduh.",
+  "notificationAccess": "Akses notifikasi",
+  "notificationAccessBody": "Memungkinkan HyprConnect menampilkan notifikasi HP ini di desktopmu dan membiarkan desktop mengendalikan musik yang berputar di sini.",
+  "notificationAccessGranted": "Sudah diberikan. Notifikasi dan musik dari HP ini bisa sampai ke desktopmu.",
+  "notificationAccessMissing": "Belum diberikan. Tanpa akses ini, notifikasi dan musik dari HP ini tidak bisa sampai ke desktopmu.",
+  "notificationAccessOpen": "Buka"
 }

@@ -38,6 +38,47 @@ import 'trust_store.dart';
 
 enum PairState { unknown, unpaired, pendingOut, pendingIn, paired }
 
+/// Connect to a peer, binding the source address to the local
+/// interface on the peer's /24 subnet when there is one. A plain
+/// connect leaves through the default network, which is cellular
+/// while this phone runs a hotspot, so the laptop on the hotspot
+/// subnet would be unreachable; the bound source forces the right
+/// interface. Falls back to an unbound connect when no interface
+/// matches.
+Future<Socket> _connectToPeer(InternetAddress address, int port) async {
+  InternetAddress? source;
+  try {
+    final peer = address.address.split('.');
+    if (peer.length == 4) {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      outer:
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          final parts = addr.address.split('.');
+          if (parts.length == 4 &&
+              parts[0] == peer[0] &&
+              parts[1] == peer[1] &&
+              parts[2] == peer[2]) {
+            source = addr;
+            break outer;
+          }
+        }
+      }
+    }
+  } catch (_) {
+    // Enumeration failing must never block a connect attempt.
+  }
+  return Socket.connect(
+    address,
+    port,
+    sourceAddress: source,
+    timeout: const Duration(seconds: 10),
+  );
+}
+
 class DeviceConnection {
   final LocalIdentity identity;
   final TrustStore trust;
@@ -127,11 +168,7 @@ class DeviceConnection {
     remoteDeviceId = deviceId;
     remoteName = name;
     remoteType = deviceType;
-    final raw = await Socket.connect(
-      address,
-      tcpPort,
-      timeout: const Duration(seconds: 10),
-    );
+    final raw = await _connectToPeer(address, tcpPort);
     // Presenter and mousepad packets are tiny and latency
     // sensitive; Nagle batching would deliver them in pulses.
     raw.setOption(SocketOption.tcpNoDelay, true);
@@ -454,11 +491,7 @@ class DeviceConnection {
       throw const FormatException('share.request without payload info');
     }
     final filename = sanitizeSharedFilename(packet.body['filename'] as String?);
-    final raw = await Socket.connect(
-      address,
-      port,
-      timeout: const Duration(seconds: 10),
-    );
+    final raw = await _connectToPeer(address, port);
     final secure = await SecureSocket.secure(
       raw,
       host: peerId,
@@ -687,11 +720,7 @@ class DeviceConnection {
     if (size == null || size < 0 || port == null) {
       throw const FormatException('packet without payload info');
     }
-    final raw = await Socket.connect(
-      address,
-      port,
-      timeout: const Duration(seconds: 10),
-    );
+    final raw = await _connectToPeer(address, port);
     final secure = await SecureSocket.secure(
       raw,
       host: peerId,

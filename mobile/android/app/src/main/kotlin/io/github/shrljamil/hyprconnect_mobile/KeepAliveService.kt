@@ -160,7 +160,10 @@ class KeepAliveService : Service() {
         /// the language; only the device names cross the bridge.
         fun updateConnectedDevices(context: Context, names: List<String>) {
             connectedNames = names
-            if (!isRunning(context)) return
+            // No isRunning guard: getRunningServices is
+            // unreliable on OEM builds and silently skipped
+            // the refresh, leaving "not connected" up while
+            // the device was connected.
             try {
                 val manager =
                     context.getSystemService(NotificationManager::class.java)

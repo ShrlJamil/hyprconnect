@@ -565,6 +565,10 @@ class AppState extends ChangeNotifier {
     final list = MprisPlayerState.playerListOf(packet);
     if (list != null) {
       _playerLists[deviceId] = list;
+      // Prune states of players that closed.
+      _playerStates[deviceId]?.removeWhere(
+        (player, _) => !list.contains(player),
+      );
       final selected = _selectedPlayers[deviceId];
       if ((selected == null || !list.contains(selected)) && list.isNotEmpty) {
         _selectedPlayers[deviceId] = list.first;
@@ -1782,7 +1786,9 @@ class AppState extends ChangeNotifier {
         }
         candidate ??= state.player == _selectedPlayers[id] ? state : null;
       }
-      candidate ??= states.values.firstOrNull;
+      // No fallback to an unlisted state: a closed player
+      // leaves the list, and its stale state must not keep
+      // the media tile alive.
       if (candidate == null) continue;
       if (best == null || (candidate.isPlaying && !best.isPlaying)) {
         bestDevice = id;

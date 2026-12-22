@@ -230,6 +230,10 @@ struct Daemon {
     dot: Option<dot::DotHandle>,
     pointer: Option<pointer::PointerHandle>,
     last_clipboard: Mutex<Option<String>>,
+    /// Clipboard sync pause, toggled from the shell's
+    /// Control Center. Automatic forwarding stops both
+    /// ways; an explicit send still goes through.
+    clipboard_paused: std::sync::atomic::AtomicBool,
     dbus: Mutex<Option<zbus::Connection>>,
     /// Active find-this-device ring, if any.
     ring: Mutex<Option<RingState>>,
@@ -938,6 +942,12 @@ impl Daemon {
     /// Clipboard content arrived from a paired device: apply it
     /// locally unless it is what we already have (echo guard).
     async fn apply_remote_clipboard(&self, content: &str) {
+        if self
+            .clipboard_paused
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
         if content.len() > 512_000 {
             return;
         }
@@ -959,6 +969,12 @@ impl Daemon {
     /// The local clipboard changed (reported by the Wayland watcher):
     /// forward it to every paired, connected device.
     async fn on_local_clipboard_changed(&self, content: String) {
+        if self
+            .clipboard_paused
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
         if content.len() > 512_000 {
             return;
         }
@@ -4383,8 +4399,18 @@ async fn control_task(daemon: Arc<Daemon>, path: PathBuf) {
             }
             let device_id = req["deviceId"].as_str().unwrap_or("");
             let result: Result<Value> = match cmd {
+                "clipboard_pause" => {
+                    let paused = req["paused"].as_bool().unwrap_or(false);
+                    daemon
+                        .clipboard_paused
+                        .store(paused, std::sync::atomic::Ordering::Relaxed);
+                    Ok(json!({"ok": true, "clipboardPaused": paused}))
+                }
                 "devices" => Ok(json!({
                     "ok": true,
+                    "clipboardPaused": daemon
+                        .clipboard_paused
+                        .load(std::sync::atomic::Ordering::Relaxed),
                     "self": {
                         "deviceId": daemon.identity.device_id,
                         "deviceName": daemon.identity.device_name,
@@ -4485,10 +4511,15 @@ async fn control_task(daemon: Arc<Daemon>, path: PathBuf) {
                     Ok(json!({"ok": sent}))
                 }
                 "send_clipboard" => {
-                    let content = daemon
-                        .clipboard
-                        .as_ref()
-                        .and_then(|h| h.current.lock().unwrap().clone());
+                    // An explicit text wins: the shell's
+                    // clipboard history sends the entry the
+                    // user picked, not whatever is current.
+                    let content = req["text"].as_str().map(str::to_string).or_else(|| {
+                        daemon
+                            .clipboard
+                            .as_ref()
+                            .and_then(|h| h.current.lock().unwrap().clone())
+                    });
                     match content {
                         Some(c) => {
                             *daemon.last_clipboard.lock().await = Some(c.clone());
@@ -4857,6 +4888,7 @@ async fn run_daemon() -> Result<()> {
         dot: dot::spawn(|msg| log(msg)),
         pointer: pointer::spawn(|msg| log(msg)),
         last_clipboard: Mutex::new(None),
+        clipboard_paused: std::sync::atomic::AtomicBool::new(false),
         dbus: Mutex::new(None),
         ring: Mutex::new(None),
         ssid_cache: Mutex::new(None),

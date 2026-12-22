@@ -13,6 +13,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../platform/native_bridge.dart';
@@ -100,6 +101,11 @@ class AppState extends ChangeNotifier {
   // periodic refresh only talks when something changed.
   final Map<String, String> _lastBatterySent = {};
   Timer? _batteryTimer;
+  // Diagnostic heartbeat: proves whether the Dart isolate
+  // keeps running while the app is backgrounded. A gap far
+  // beyond the 15 second period means the system froze us.
+  Timer? _heartbeatTimer;
+  DateTime? _lastHeartbeatAt;
   String? _lastReceivedClipboard;
   String? _lastReceivedFrom;
   DateTime? _lastReceivedAt;
@@ -414,6 +420,20 @@ class AppState extends ChangeNotifier {
       // every minute and report only changes (explicit requests
       // from the desktop are answered separately, in the packet
       // dispatch).
+      _lastHeartbeatAt = DateTime.now();
+      _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+        final now = DateTime.now();
+        final gap = now.difference(_lastHeartbeatAt ?? now).inSeconds;
+        _lastHeartbeatAt = now;
+        final hh = now.hour.toString().padLeft(2, '0');
+        final mm = now.minute.toString().padLeft(2, '0');
+        final ss = now.second.toString().padLeft(2, '0');
+        _logLine(
+          'Heartbeat $hh:$mm:$ss gap=${gap}s '
+          'lifecycle=${WidgetsBinding.instance.lifecycleState}',
+        );
+        _syncConnectionNotification();
+      });
       _batteryTimer = Timer.periodic(const Duration(seconds: 60), (_) {
         for (final conn in _connections.values) {
           unawaited(_sendBattery(conn));
@@ -941,6 +961,10 @@ class AppState extends ChangeNotifier {
     if (id == null) return;
     unawaited(_connections[id]?.close());
     _connections[id] = conn;
+    // A reconnect of an already-paired device may not emit
+    // a pair-state change, so sync the persistent
+    // notification here too, not only on pair events.
+    _syncConnectionNotification();
     conn.pairStates.listen((state) {
       _logLine('Pair ${conn.remoteName}: $state');
       if (state == PairState.pendingIn) {
@@ -1379,7 +1403,7 @@ class AppState extends ChangeNotifier {
 
   void _logLine(String line) {
     _log.add(line);
-    if (_log.length > 100) _log.removeRange(0, _log.length - 100);
+    if (_log.length > 600) _log.removeRange(0, _log.length - 600);
   }
 
   /// Re-announce ourselves and retry auto-connects when the app

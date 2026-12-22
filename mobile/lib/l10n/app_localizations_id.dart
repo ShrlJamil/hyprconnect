@@ -553,22 +553,19 @@ class AppLocalizationsId extends AppLocalizations {
   String get batteryOptimization => 'Optimasi baterai';
 
   @override
-  String get batteryRestricted =>
-      'Sistem dapat menghentikan aplikasi ini di latar. Izinkan pemakaian baterai tanpa batas agar koneksi ke perangkatmu tetap hidup.';
+  String get batteryRestricted => 'Izinkan pemakaian baterai tanpa batas.';
 
   @override
-  String get batteryUnrestricted =>
-      'Aplikasi ini dapat memakai baterai tanpa batas, jadi tetap terhubung di latar.';
+  String get batteryUnrestricted => 'Tanpa batas.';
 
   @override
   String get batteryAllow => 'Izinkan';
 
   @override
-  String get autostart => 'Autostart (Xiaomi / HyperOS)';
+  String get autostart => 'Aplikasi startup';
 
   @override
-  String get autostartBody =>
-      'Di HP Xiaomi sistem juga punya saklar Autostart sendiri. Nyalakan untuk aplikasi ini, atau sistem bisa menghentikannya di latar walau baterai sudah tanpa batas.';
+  String get autostartBody => 'Izinkan HyprConnect mulai otomatis.';
 
   @override
   String get autostartOpen => 'Buka';
@@ -663,11 +660,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get setupIntro =>
-      'Tiga sakelar sistem menjaga HyprConnect tetap tersambung di latar belakang. Semuanya harus menyala sebelum kamu bisa lanjut.';
+      'Tiga sakelar menjaga HyprConnect tetap tersambung di latar belakang.';
 
   @override
-  String get autostartConfirm =>
-      'Saya sudah menyalakan Autostart untuk aplikasi ini';
+  String get autostartConfirm => 'Startup sudah diizinkan untuk aplikasi ini';
 
   @override
   String get setupContinue => 'Lanjut';
@@ -707,19 +703,17 @@ class AppLocalizationsId extends AppLocalizations {
       'Izinkan pemasangan dari aplikasi ini di halaman pengaturan yang terbuka, lalu kembali dan ketuk Pasang lagi.';
 
   @override
-  String get notificationAccess => 'Izinkan akses notifikasi';
+  String get notificationAccess => 'Akses notifikasi';
 
   @override
   String get notificationAccessBody =>
-      'Memungkinkan HyprConnect menampilkan notifikasi HP ini di desktopmu dan membiarkan desktop mengendalikan musik yang berputar di sini.';
+      'Tampilkan notifikasi HP ini di desktopmu.';
 
   @override
-  String get notificationAccessGranted =>
-      'Sudah diberikan. Notifikasi dan musik dari HP ini bisa sampai ke desktopmu.';
+  String get notificationAccessGranted => 'Sudah diberikan.';
 
   @override
-  String get notificationAccessMissing =>
-      'Belum diberikan. Tanpa akses ini, notifikasi dan musik dari HP ini tidak bisa sampai ke desktopmu.';
+  String get notificationAccessMissing => 'Belum diberikan.';
 
   @override
   String get notificationAccessOpen => 'Buka';

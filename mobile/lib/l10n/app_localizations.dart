@@ -1109,13 +1109,13 @@ abstract class AppLocalizations {
   /// No description provided for @batteryRestricted.
   ///
   /// In en, this message translates to:
-  /// **'The system may stop this app in the background. Allow unrestricted battery use so the connection to your devices stays alive.'**
+  /// **'Allow unrestricted battery use.'**
   String get batteryRestricted;
 
   /// No description provided for @batteryUnrestricted.
   ///
   /// In en, this message translates to:
-  /// **'This app can use battery without restrictions, so it stays connected in the background.'**
+  /// **'Unrestricted.'**
   String get batteryUnrestricted;
 
   /// No description provided for @batteryAllow.
@@ -1127,13 +1127,13 @@ abstract class AppLocalizations {
   /// No description provided for @autostart.
   ///
   /// In en, this message translates to:
-  /// **'Autostart (Xiaomi / HyperOS)'**
+  /// **'Startup apps'**
   String get autostart;
 
   /// No description provided for @autostartBody.
   ///
   /// In en, this message translates to:
-  /// **'On Xiaomi phones the system also has its own Autostart switch. Turn it on for this app, or the system can stop it in the background even with unrestricted battery.'**
+  /// **'Allow HyprConnect to start automatically.'**
   String get autostartBody;
 
   /// No description provided for @autostartOpen.
@@ -1301,13 +1301,13 @@ abstract class AppLocalizations {
   /// No description provided for @setupIntro.
   ///
   /// In en, this message translates to:
-  /// **'Three system switches keep HyprConnect connected in the background. All of them have to be on before you can continue.'**
+  /// **'Three switches keep HyprConnect connected in the background.'**
   String get setupIntro;
 
   /// No description provided for @autostartConfirm.
   ///
   /// In en, this message translates to:
-  /// **'I have turned Autostart on for this app'**
+  /// **'Startup is allowed for this app'**
   String get autostartConfirm;
 
   /// No description provided for @setupContinue.
@@ -1385,25 +1385,25 @@ abstract class AppLocalizations {
   /// No description provided for @notificationAccess.
   ///
   /// In en, this message translates to:
-  /// **'Allow notification access'**
+  /// **'Notification access'**
   String get notificationAccess;
 
   /// No description provided for @notificationAccessBody.
   ///
   /// In en, this message translates to:
-  /// **'Lets HyprConnect show this phone\'s notifications on your desktop and let the desktop control music playing here.'**
+  /// **'Show this phone\'s notifications on your desktop.'**
   String get notificationAccessBody;
 
   /// No description provided for @notificationAccessGranted.
   ///
   /// In en, this message translates to:
-  /// **'Granted. Notifications and music from this phone can reach your desktop.'**
+  /// **'Granted.'**
   String get notificationAccessGranted;
 
   /// No description provided for @notificationAccessMissing.
   ///
   /// In en, this message translates to:
-  /// **'Not granted yet. Without it, notifications and music from this phone cannot reach your desktop.'**
+  /// **'Not granted yet.'**
   String get notificationAccessMissing;
 
   /// No description provided for @notificationAccessOpen.

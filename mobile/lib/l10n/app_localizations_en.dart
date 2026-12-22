@@ -557,22 +557,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get batteryOptimization => 'Battery optimization';
 
   @override
-  String get batteryRestricted =>
-      'The system may stop this app in the background. Allow unrestricted battery use so the connection to your devices stays alive.';
+  String get batteryRestricted => 'Allow unrestricted battery use.';
 
   @override
-  String get batteryUnrestricted =>
-      'This app can use battery without restrictions, so it stays connected in the background.';
+  String get batteryUnrestricted => 'Unrestricted.';
 
   @override
   String get batteryAllow => 'Allow';
 
   @override
-  String get autostart => 'Autostart (Xiaomi / HyperOS)';
+  String get autostart => 'Startup apps';
 
   @override
-  String get autostartBody =>
-      'On Xiaomi phones the system also has its own Autostart switch. Turn it on for this app, or the system can stop it in the background even with unrestricted battery.';
+  String get autostartBody => 'Allow HyprConnect to start automatically.';
 
   @override
   String get autostartOpen => 'Open';
@@ -667,10 +664,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setupIntro =>
-      'Three system switches keep HyprConnect connected in the background. All of them have to be on before you can continue.';
+      'Three switches keep HyprConnect connected in the background.';
 
   @override
-  String get autostartConfirm => 'I have turned Autostart on for this app';
+  String get autostartConfirm => 'Startup is allowed for this app';
 
   @override
   String get setupContinue => 'Continue';
@@ -710,19 +707,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Allow installs from this app on the settings page that opened, then come back and tap Install again.';
 
   @override
-  String get notificationAccess => 'Allow notification access';
+  String get notificationAccess => 'Notification access';
 
   @override
   String get notificationAccessBody =>
-      'Lets HyprConnect show this phone\'s notifications on your desktop and let the desktop control music playing here.';
+      'Show this phone\'s notifications on your desktop.';
 
   @override
-  String get notificationAccessGranted =>
-      'Granted. Notifications and music from this phone can reach your desktop.';
+  String get notificationAccessGranted => 'Granted.';
 
   @override
-  String get notificationAccessMissing =>
-      'Not granted yet. Without it, notifications and music from this phone cannot reach your desktop.';
+  String get notificationAccessMissing => 'Not granted yet.';
 
   @override
   String get notificationAccessOpen => 'Open';

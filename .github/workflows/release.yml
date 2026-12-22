@@ -80,7 +80,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > mobile/android/release.jks
             cat > mobile/android/key.properties <<EOF
-          storeFile=release.jks
+          storeFile=../release.jks
           storePassword=$STORE_PASSWORD
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD

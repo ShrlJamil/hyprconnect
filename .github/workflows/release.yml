@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: Build daemon and app (Arch Linux)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm base-devel git rust gtk4 pkgconf
+
+      - name: Check out the source
+        uses: actions/checkout@v4
+
+      - name: Build daemon and app
+        env:
+          HC_RELEASE_TAG: ${{ github.ref_name }}
+        run: cargo build --release --locked --features gtk-ui
+
+      - name: Package assets
+        run: |
+          mkdir -p dist/pkg
+          cp target/release/hyprconnect target/release/hyprconnect-app dist/pkg/
+          cp packaging/tarball-install.sh dist/pkg/install.sh
+          cp packaging/hyprconnect.service dist/pkg/
+          cp data/io.github.ShrlJamil.hyprconnect.desktop dist/pkg/
+          cp data/icons/io.github.ShrlJamil.hyprconnect.svg dist/pkg/
+          chmod +x dist/pkg/install.sh
+          tar -czf dist/hyprconnect-linux-x86_64.tar.gz -C dist/pkg .
+          cp target/release/hyprconnect dist/hyprconnect-linux-x86_64
+          cp target/release/hyprconnect-app dist/hyprconnect-app-linux-x86_64
+
+      - name: Upload Linux assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-assets
+          path: |
+            dist/hyprconnect-linux-x86_64
+            dist/hyprconnect-app-linux-x86_64
+            dist/hyprconnect-linux-x86_64.tar.gz
+
+  android:
+    name: Build APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Restore signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > mobile/android/release.jks
+            cat > mobile/android/key.properties <<EOF
+          storeFile=../release.jks
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          else
+            echo "No signing secrets, APK will use the debug key."
+          fi
+
+      - name: Build APK
+        working-directory: mobile
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-assets
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+
+  release:
+    name: Publish the GitHub Release
+    needs: [linux, android]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download assets
+        uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Checksum assets
+        run: |
+          sha256sum app-release.apk hyprconnect-app-linux-x86_64 \
+            hyprconnect-linux-x86_64 hyprconnect-linux-x86_64.tar.gz \
+            > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            app-release.apk
+            hyprconnect-app-linux-x86_64
+            hyprconnect-linux-x86_64
+            hyprconnect-linux-x86_64.tar.gz
+            SHA256SUMS
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
